@@ -464,29 +464,39 @@ enum ppcemu_pvr_values {
 
 	/*
 	 * Gekko PVRs
-	 *
-	 * Gekko DDx.x labels calculated from Swiss.
-	 * 83214 PVR assumed to exist in retail since gc-linux lists it.
-	 * Swiss's mapping suggests other revisions may exist but I've not
-	 * seen evidence of any others actually making their way into retail
-	 * boards (until checking gc-linux DD4.0 was the only one I'd ever
-	 *         seen, I assume DD2.4e was pretty-quickly replaced by 4.0).
 	 */
-	PPCEMU_PVR_GEKKO_DD2_4E = 0x00083214,
-	PPCEMU_PVR_GEKKO_DD4_0 = 0x00083410,
-	PPCEMU_PVR_GEKKO_DEFAULT = PPCEMU_PVR_GEKKO_DD4_0,
+	PPCEMU_PVR_GEKKO_DD2_3A   = 0x00083203,
+	PPCEMU_PVR_GEKKO_DD2_3EI  = 0x00083203, /* FIXME: overlaps w/ DD2.3a */
+	PPCEMU_PVR_GEKKO_DD2_3    = 0x00083213,
+	PPCEMU_PVR_GEKKO_DD2_3B   = 0x00083213, /* FIXME: overlaps w/ DD2.3 */
+	PPCEMU_PVR_GEKKO_DD2_3E   = 0x00083213, /* FIXME: overlaps w/ DD2.3 */
+	PPCEMU_PVR_GEKKO_DD2_4    = 0x00083204,
+	/* First retail */
+	PPCEMU_PVR_GEKKO_DD2_4E   = 0x00083214,
+	PPCEMU_PVR_GEKKO_DD4_0    = 0x00083410,
+	PPCEMU_PVR_GEKKO_DEFAULT  = PPCEMU_PVR_GEKKO_DD4_0,
 
 	/*
 	 * Broadway PVRs
 	 */
-	PPCEMU_PVR_BROADWAY = 0x00087200, /* FIXME: collides with 750CL DD2.0 PVR, but this is genuinely the observed value on real hardware */
-	PPCEMU_PVR_BROADWAY_DEFAULT = PPCEMU_PVR_BROADWAY,
+	PPCEMU_PVR_BROADWAY_DD1_0   = 0x00087100,
+	PPCEMU_PVR_BROADWAY_DD1_0_1 = 0x00087110,
+	/* First retail */
+	PPCEMU_PVR_BROADWAY_DD1_2   = 0x00087102,
+	PPCEMU_PVR_BROADWAY_DD1_2I  = 0x00087112,
+	PPCEMU_PVR_BROADWAY_DD1_3   = 0x00087103,
+	PPCEMU_PVR_BROADWAY_DD1_3I  = 0x00087113,
+	PPCEMU_PVR_BROADWAY_DD2_0   = 0x00087200, /* FIXME: collides with 750CL DD2.0 PVR, but this is genuinely the observed value on real hardware */
+	PPCEMU_PVR_BROADWAY_DEFAULT = PPCEMU_PVR_BROADWAY_DD2_0,
 
 	/*
 	 * Espresso PVRs
 	 */
-	PPCEMU_PVR_ESPRESSO = 0x70010201,
-	PPCEMU_PVR_ESPRESSO_DEFAULT = PPCEMU_PVR_ESPRESSO
+	PPCEMU_PVR_ESPRESSO_DD1_0   = 0x70010100,
+	PPCEMU_PVR_ESPRESSO_DD2_0   = 0x70010200,
+	/* First retail */
+	PPCEMU_PVR_ESPRESSO_DD2_1   = 0x70010201,
+	PPCEMU_PVR_ESPRESSO_DEFAULT = PPCEMU_PVR_ESPRESSO_DD2_1
 };
 
 #endif /* _LIBPPCEMU_SPR_H */
