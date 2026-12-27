@@ -836,3 +836,20 @@ void do_ps_rsqrte(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 	/* TODO: Update CR1 if Rc */
 	(void)Rc;
 }
+
+void do_ps_res(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
+	u32 hid2;
+	float b0, b1, d0, d1;
+
+	PS_ENFORCE_CAP_IDX("ps_res");
+
+	b0 = ps_get_f32(state, frB, PS_LANE_0);
+	b1 = ps_get_f32(state, frB, PS_LANE_1);
+	d0 = 1.0f / b0;
+	d1 = 1.0f / b1;
+	ps_set_f32(state, frD, PS_LANE_0, d0);
+	ps_set_f32(state, frD, PS_LANE_1, d1);
+
+	/* TODO: Update CR1 if Rc */
+	(void)Rc;
+}
