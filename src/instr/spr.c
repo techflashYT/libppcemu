@@ -174,8 +174,11 @@ void do_mtspr(struct _ppcemu_state *state, uint rS, uint sprn) {
 			warn("Attempted to write WPAR on an unsupported CPU\r\n");
 			exception_fire(state, EXCEPTION_PROGRAM);
 		}
-		else
+		else {
 			state->sprs[ppcemu_sprn_to_idx(sprn)] = state->gpr[rS];
+			/* discards anything still gathered */
+			state->cur_wgp_idx = 0;
+		}
 
 		break;
 	}
@@ -335,10 +338,11 @@ void do_mfspr(struct _ppcemu_state *state, uint rD, uint sprn) {
 		}
 		else {
 			/*
-			 * Bit 0 (BNE): set when the WGP buffer has any
-			 * pending, unflushed data.
+			 * Bit 0 (BNE): set while there are outstanding transfers.
+			 * Bursts complete immediately here, and a partial one never
+			 * goes out on its own, so it's always clear.
 			 */
-			state->gpr[rD] = state->sprs[ppcemu_sprn_to_idx(sprn)] | ((state->cur_wgp_idx != 0) ? 1 : 0);
+			state->gpr[rD] = state->sprs[ppcemu_sprn_to_idx(sprn)] & ~1u;
 		}
 
 		break;
