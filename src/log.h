@@ -38,7 +38,7 @@ static void __attribute__((noinline, cold, unused)) log_emit(const char *fmt, ..
 
 #define DO_LOG(level, ...) \
 	do { \
-		if (unlikely(LOG_LEVEL >= (level))) \
+		if ((level) <= PPCEMU_LOG_MAX && unlikely(LOG_LEVEL >= (level))) \
 			log_emit(__VA_ARGS__); \
 	} while (0)
 #else

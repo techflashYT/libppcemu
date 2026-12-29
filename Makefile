@@ -47,6 +47,11 @@ endif
 ifeq ($(CHECKED),1)
 override CFLAGS += -DPPCEMU_CHECKED
 endif
+# LOG_MAX=ERROR|WARN|INFO|VERBOSE|DEBUG compiles out messages above that level
+LOG_MAX ?=
+ifneq ($(LOG_MAX),)
+override CFLAGS += -DPPCEMU_LOG_MAX=PPCEMU_LOGLEVEL_$(LOG_MAX)
+endif
 export ASAN UBSAN
 
 .PHONY: all clean install tests run_tests

@@ -33,6 +33,14 @@
 /* enable conditional debugging */
 #define DEBUG_COND
 
+/*
+ * most verbose level that can be enabled at runtime; messages above it are compiled out, along
+ * with the cost of checking for them (make LOG_MAX=INFO)
+ */
+#ifndef PPCEMU_LOG_MAX
+#define PPCEMU_LOG_MAX PPCEMU_LOGLEVEL_DEBUG
+#endif
+
 /* comment this out in combination with disabling the above to disable all logging, even genuine warnings and errors */
 #define ALLOW_WARN_ERROR
 
