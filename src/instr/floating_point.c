@@ -518,6 +518,11 @@ void do_fres(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 	(void)Rc;
 }
 
+void do_fsel(struct _ppcemu_state *state, uint frD, uint frA, uint frB, uint frC, uint Rc) {
+	/* -0.0 selects frC, NaN selects frB; the move itself behaves like fmr (including the MSR[FP] check) */
+	do_fmr(state, frD, get_double(state, frA) >= 0.0 ? frC : frB, Rc);
+}
+
 void do_mffs(struct _ppcemu_state *state, uint frD, uint Rc) {
 	ENFORCE_MSR_FP();
 
