@@ -44,14 +44,14 @@ struct _ppcemu_state {
 	uint idle_steps;
 
 	/*
-	 * ifetch shortcut: the translation and I$ line of the 32B block
-	 * fetched last time
+	 * ifetch shortcuts: the I$ line of the 32B block, and the translation of
+	 * the (cacheable) page, fetched from last.  The tags are the virtual base
+	 * address plus IFETCH_KEY() in the low bits.
 	 */
-	bool ifetch_valid;
-	u32 ifetch_vbase;
-	u32 ifetch_pbase;
-	u32 ifetch_msr;
+	u32 ifetch_tag;
 	struct cacheline *ifetch_line;
+	u32 ifetch_page_tag;
+	u32 ifetch_page_phys;
 
 	/* CPU state */
 	u32 gpr[32];

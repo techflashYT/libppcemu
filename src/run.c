@@ -32,43 +32,51 @@ static void ifetch_debug(const char *fmt, ...) {
 #define CORE_CYCLES_PER_INSTR 3
 
 static enum virt2phys_err _ppcemu_fetch(struct _ppcemu_state *state, u32 *instr) {
-	u32 phys, pc = state->pc, key = state->msr & (PPCEMU_MSR_IR | PPCEMU_MSR_PR);
+	u32 phys, pc = state->pc, key = IFETCH_KEY(state->msr);
+	u32 tag = (pc & ~CACHE_LINE_MASK) | key, page_tag = (pc & ~0xfffu) | key;
 	enum virt2phys_err err;
 	bool cacheable;
 	struct cacheline *line;
 
-	/* same 32-byte block as last time, and its I$ line is still there */
-	if (state->ifetch_valid && (pc & ~CACHE_LINE_MASK) == state->ifetch_vbase && key == state->ifetch_msr) {
-		line = state->ifetch_line;
-		if (line->valid && line->tag == state->ifetch_pbase) {
-			*instr = ppcemu_be32_to_cpu(*(u32 *)&line->data[pc & CACHE_LINE_MASK]);
-			return V2P_SUCCESS;
+	/* same 32-byte block as last time */
+	if (likely(tag == state->ifetch_tag)) {
+		*instr = ppcemu_be32_to_cpu(*(u32 *)&state->ifetch_line->data[pc & CACHE_LINE_MASK]);
+		return V2P_SUCCESS;
+	}
+
+	/* same page as last time, so its translation is still good */
+	if (likely(page_tag == state->ifetch_page_tag))
+		phys = state->ifetch_page_phys | (pc & 0xfffu);
+	else {
+		err = ppcemu_virt2phys(state, pc, &phys, &cacheable, true, false);
+
+		if (err != V2P_SUCCESS) {
+			warn("Instr fetch failed @ 0x%08x due to virt2phys err %d\r\n", pc, err);
+			return err;
 		}
+
+		if (!cacheable) {
+			state->bus_hook((struct ppcemu_state *)state, phys, 4, instr, false);
+			goto out;
+		}
+
+		state->ifetch_page_tag = page_tag;
+		state->ifetch_page_phys = phys & ~0xfffu;
 	}
 
-	err = ppcemu_virt2phys(state, pc, &phys, &cacheable, true, false);
+	line = ppcemu_icache_line(&state->icache, phys);
+	if (unlikely(!line->valid || line->tag != (phys & ~CACHE_LINE_MASK)))
+		line = ppcemu_icache_fill(&state->icache, phys);
 
-	if (err != V2P_SUCCESS) {
-		warn("Instr fetch failed @ 0x%08x due to virt2phys err %d\r\n", pc, err);
-		return err;
-	}
+	state->ifetch_line = line;
+	state->ifetch_tag = tag;
+	*instr = *(u32 *)&line->data[pc & CACHE_LINE_MASK];
 
-	if (cacheable) {
-		ppcemu_icache_fetch(&state->icache, phys, instr);
-
-		state->ifetch_line = ppcemu_icache_line(&state->icache, phys);
-		state->ifetch_vbase = pc & ~CACHE_LINE_MASK;
-		state->ifetch_pbase = phys & ~CACHE_LINE_MASK;
-		state->ifetch_msr = key;
-		state->ifetch_valid = true;
-	}
-	else
-		state->bus_hook((struct ppcemu_state *)state, phys, 4, instr, false);
-
+out:
 	*instr = ppcemu_be32_to_cpu(*instr);
 	verbose("Fetched instruction @ 0x%08x: %08x\r\n", pc, *instr);
 
-	return err;
+	return V2P_SUCCESS;
 }
 
 /* advance TB/PMC1/DEC by one step's worth of core cycles */

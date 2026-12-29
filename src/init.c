@@ -16,6 +16,7 @@
 #include "caps.h"
 #include "exception.h"
 #include "log.h"
+#include "mem.h"
 #include "state.h"
 #include "spr.h"
 
@@ -115,6 +116,7 @@ int ppcemu_reset(struct ppcemu_state *state) {
 	s->c2b_mult = c2b_mult;
 	s->sync_rt = sync_rt;
 	s->msr = PPCEMU_MSR_IP;
+	ppcemu_ifetch_invalidate(s);
 	s->ready = true;
 	exception_fire(s, EXCEPTION_RESET);
 

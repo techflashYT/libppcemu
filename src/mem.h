@@ -95,8 +95,20 @@ static inline enum virt2phys_err _do_basic_store(struct _ppcemu_state *state, ui
 	return _do_basic_store_nohook(state, len, ea, val);
 }
 
+/* MSR bits which change how a fetch is translated, packed below the block offset */
+#define IFETCH_KEY(msr) ((((msr) & PPCEMU_MSR_IR) ? 1u : 0u) | (((msr) & PPCEMU_MSR_PR) ? 2u : 0u))
+/* no address + IFETCH_KEY() ever has these low bits */
+#define IFETCH_TAG_NONE 0xffffffffu
+
+/* the I$ contents changed */
+static inline void ppcemu_ifetch_invalidate_line(struct _ppcemu_state *state) {
+	state->ifetch_tag = IFETCH_TAG_NONE;
+}
+
+/* address translation or cacheability may have changed */
 static inline void ppcemu_ifetch_invalidate(struct _ppcemu_state *state) {
-	state->ifetch_valid = false;
+	ppcemu_ifetch_invalidate_line(state);
+	state->ifetch_page_tag = IFETCH_TAG_NONE;
 }
 
 void ppcemu_tlb_flush_all(struct _ppcemu_state *state);

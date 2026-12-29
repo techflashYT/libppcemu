@@ -13,6 +13,7 @@
 #include <ppcemu/snoop.h>
 #include "cache.h"
 #include "log.h"
+#include "mem.h"
 #include "types.h"
 
 /*
@@ -139,24 +140,18 @@ static struct cacheline *cache_get_line(struct cache *c, u64 line_base) {
 }
 
 /* I$ operations */
-void ppcemu_icache_fetch(struct cache *icache, u32 addr, u32 *out) {
-	u32 line_base;
-	uint offset;
+struct cacheline *ppcemu_icache_fill(struct cache *icache, u32 addr) {
 	struct cacheline *line;
 
 	assume(icache);
 	assume(!icache->is_data_cache);
-	assume(!(addr & 0x3)); /* 4B alignment */
 
-	line_base = cache_line_base(addr);
-	offset = cache_line_offset(addr);
+	/* the line being replaced may be the one the fetch shortcut points at */
+	ppcemu_ifetch_invalidate_line(icache->ppcemu_state);
 
-	/* with 32-byte lines and 4-byte alignment, this should never cross a line */
-	assume(offset + 4 <= CACHE_LINE_SIZE);
-
-	line = cache_get_line(icache, line_base);
+	line = cache_get_line(icache, cache_line_base(addr));
 	assume(line); /* I$ lines are never locked */
-	*out = *(u32 *)&line->data[offset];
+	return line;
 }
 
 void ppcemu_icache_invalidate_line(struct cache *icache, u32 addr) {
@@ -174,6 +169,7 @@ void ppcemu_icache_invalidate_line(struct cache *icache, u32 addr) {
 	if (line->valid && line->tag == line_base) {
 		line->valid = 0;
 		line->dirty = 0;
+		ppcemu_ifetch_invalidate_line(icache->ppcemu_state);
 	}
 }
 
@@ -408,6 +404,9 @@ void ppcemu_cache_invalidate_all(struct cache *cache) {
 		line->dirty = 0;
 		line->locked = 0;
 	}
+
+	if (!cache->is_data_cache)
+		ppcemu_ifetch_invalidate_line(cache->ppcemu_state);
 }
 
 uint ppcemu_dcache_snoop(struct cache *dcache, uint op, u32 addr, u32 size) {

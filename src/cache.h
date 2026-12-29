@@ -35,7 +35,7 @@ static inline struct cacheline *ppcemu_icache_line(struct cache *c, u32 addr) {
 
 extern int ppcemu_cache_init(struct _ppcemu_state *state, uint icache_size, uint dcache_size);
 extern void ppcemu_cache_destroy(struct _ppcemu_state *state);
-extern void ppcemu_icache_fetch(struct cache *icache, u32 phys, u32 *out);
+extern struct cacheline *ppcemu_icache_fill(struct cache *icache, u32 phys);
 extern void ppcemu_icache_invalidate_line(struct cache *icache, u32 phys);
 extern void ppcemu_dcache_load(struct cache *dcache, u32 phys, uint size, void *out);
 extern void ppcemu_dcache_store(struct cache *dcache, u32 phys, unsigned size, void *in);
