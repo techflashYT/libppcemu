@@ -79,33 +79,83 @@ out:
 	return V2P_SUCCESS;
 }
 
-/* advance TB/PMC1/DEC by one step's worth of core cycles */
-static inline void advance_time(struct _ppcemu_state *state, bool pmc) {
-	u32 dec, ticks_per_tb, rem;
-	u64 tb_delta;
+/* advance TB/PMC1/DEC by the given number of steps' worth of core cycles */
+static void advance_time(struct _ppcemu_state *state, u64 steps, bool pmc) {
+	u32 dec, ticks_per_tb;
+	u64 cycles, tb_delta;
 
 	ticks_per_tb = 4 * state->c2b_mult;
-	rem = state->tb_remainder + CORE_CYCLES_PER_INSTR;
+	cycles = state->tb_remainder + steps * CORE_CYCLES_PER_INSTR;
 	if (pmc)
-		state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_PMC1)] += CORE_CYCLES_PER_INSTR;
+		state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_PMC1)] += (u32)(steps * CORE_CYCLES_PER_INSTR);
 
-	/* the common case: not enough cycles for a timebase tick yet */
-	if (likely(rem < ticks_per_tb)) {
-		state->tb_remainder = rem;
-		return;
-	}
-
-	tb_delta = rem / ticks_per_tb;
-	state->tb_remainder = rem - (u32)tb_delta * ticks_per_tb;
+	tb_delta = cycles / ticks_per_tb;
+	state->tb_remainder = (u32)(cycles % ticks_per_tb);
 	state->tb += tb_delta;
 
 	dec = state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_DEC)];
 	/* queue decrementer exception on underflow, if enabled */
 	if (!state->dec_exception_pending)
-		state->dec_exception_pending = ((i32)dec >= 0 && (i32)(dec - tb_delta) < 0);
+		state->dec_exception_pending = tb_delta > dec;
 
-	dec -= (u32)tb_delta;
-	state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_DEC)] = dec;
+	state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_DEC)] = dec - (u32)tb_delta;
+}
+
+void ppcemu_time_sync(struct _ppcemu_state *state) {
+	advance_time(state, state->instr_count - state->synced_count, true);
+	state->synced_count = state->instr_count;
+}
+
+/* TB ticks which have elapsed since the last sync */
+static u64 unsynced_ticks(const struct _ppcemu_state *state) {
+	u64 cycles = state->tb_remainder + (state->instr_count - state->synced_count) * CORE_CYCLES_PER_INSTR;
+
+	return cycles / (4 * state->c2b_mult);
+}
+
+u64 ppcemu_time_peek_tb(const struct _ppcemu_state *state) {
+	return state->tb + unsynced_ticks(state);
+}
+
+u32 ppcemu_time_peek_dec(const struct _ppcemu_state *state) {
+	return state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_DEC)] - (u32)unsynced_ticks(state);
+}
+
+u32 ppcemu_time_peek_pmc1(const struct _ppcemu_state *state) {
+	return state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_PMC1)] +
+	       (u32)((state->instr_count - state->synced_count) * CORE_CYCLES_PER_INSTR);
+}
+
+/* work out when ppcemu_step() next has to look up from executing instructions */
+static void schedule_next_event(struct _ppcemu_state *state) {
+	u64 next, cycles, throttle;
+	u32 dec;
+
+	/* the instruction during which DEC underflows */
+	dec = state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_DEC)];
+	cycles = ((u64)dec + 1) * (4 * state->c2b_mult) - state->tb_remainder;
+	next = state->instr_count + (cycles + CORE_CYCLES_PER_INSTR - 1) / CORE_CYCLES_PER_INSTR;
+
+	if (state->sync_rt) {
+		throttle = (state->instr_count | 0x3fff) + 1;
+		if (throttle < next)
+			next = throttle;
+	}
+
+	/* POW with no usable mode selected: keep watching HID0 */
+	if (state->msr & PPCEMU_MSR_POW)
+		next = state->instr_count + 1;
+
+	atomic_store_explicit(&state->next_event, next, memory_order_seq_cst);
+
+	/*
+	 * This must come after the store: ppcemu_external_interrupt() sets the
+	 * flag and then kicks, so either we see the flag here or its kick lands
+	 * after our store.
+	 */
+	if ((atomic_load_explicit(&state->external_interrupt_pending, memory_order_seq_cst) || state->dec_exception_pending) &&
+	    state->msr & PPCEMU_MSR_EE)
+		ppcemu_kick(state);
 }
 
 static void check_power_state(struct _ppcemu_state *state) {
@@ -133,6 +183,7 @@ static void check_power_state(struct _ppcemu_state *state) {
 		break;
 	}
 	}
+	state->running = state->power_state == PPCEMU_POWER_STATE_RUN;
 }
 
 /* one step while in Doze/Nap/Sleep, no instruction runs, just time and wake events */
@@ -141,20 +192,45 @@ static void step_low_power(struct _ppcemu_state *state) {
 
 	/* the timebase and decrementer are stopped in Sleep */
 	if (state->power_state != PPCEMU_POWER_STATE_SLEEP)
-		advance_time(state, false);
+		advance_time(state, 1, false);
 
 	if (state->sync_rt && !(++state->idle_steps & 0x3fff))
 		ppcemu_rt_throttle((struct ppcemu_state *)state);
 
 	if (atomic_load_explicit(&state->external_interrupt_pending, memory_order_relaxed) && ee) {
 		state->power_state = PPCEMU_POWER_STATE_RUN;
+		state->running = true;
+		ppcemu_kick(state);
 		exception_fire(state, EXCEPTION_EXT);
 	}
 	else if (state->dec_exception_pending && ee && state->power_state != PPCEMU_POWER_STATE_SLEEP) {
 		state->power_state = PPCEMU_POWER_STATE_RUN;
+		state->running = true;
+		ppcemu_kick(state);
 		exception_fire(state, EXCEPTION_DEC);
 		state->dec_exception_pending = false;
 	}
+}
+
+/* everything a step may have to do after its instruction, see next_event */
+static void __attribute__((noinline)) handle_events(struct _ppcemu_state *state) {
+	ppcemu_time_sync(state);
+
+	/* throttle if we're too fast */
+	if (state->sync_rt && !(state->instr_count & 0x3fff))
+		ppcemu_rt_throttle((struct ppcemu_state *)state);
+
+	if (atomic_load_explicit(&state->external_interrupt_pending, memory_order_relaxed) && state->msr & PPCEMU_MSR_EE)
+		exception_fire(state, EXCEPTION_EXT);
+	else if (state->dec_exception_pending && state->msr & PPCEMU_MSR_EE) {
+		exception_fire(state, EXCEPTION_DEC);
+		state->dec_exception_pending = false;
+	}
+
+	/* an exception above clears MSR[POW], so this only enters if still set */
+	check_power_state(state);
+
+	schedule_next_event(state);
 }
 
 void ppcemu_step(struct ppcemu_state *emu) {
@@ -163,40 +239,21 @@ void ppcemu_step(struct ppcemu_state *emu) {
 	enum virt2phys_err err;
 
 	state = (struct _ppcemu_state *)emu;
-	if (!state->ready)
-		return;
-
-	if (state->power_state != PPCEMU_POWER_STATE_RUN) {
-		step_low_power(state);
+	if (unlikely(!state->running)) {
+		if (state->ready)
+			step_low_power(state);
 		return;
 	}
 
 	err = _ppcemu_fetch(state, &instr);
-	if (err != V2P_SUCCESS) {
+	if (unlikely(err != V2P_SUCCESS)) {
 		exception_fire(state, EXCEPTION_ISI);
 		ppcemu_set_isi_info(state, err);
 		return;
 	}
 
 	_ppcemu_decode_exec(state, instr);
-	state->instr_count++;
 
-	advance_time(state, true);
-
-	/* throttle if we're too fast (unlikely) */
-	if (unlikely(state->sync_rt) && !(state->instr_count & 0x3fff))
-		ppcemu_rt_throttle((struct ppcemu_state *)state);
-
-	if (unlikely(atomic_load_explicit(&state->external_interrupt_pending, memory_order_relaxed) || state->dec_exception_pending)) {
-		if (atomic_load_explicit(&state->external_interrupt_pending, memory_order_relaxed) && state->msr & PPCEMU_MSR_EE)
-			exception_fire(state, EXCEPTION_EXT);
-		else if (state->dec_exception_pending && state->msr & PPCEMU_MSR_EE) {
-			exception_fire(state, EXCEPTION_DEC);
-			state->dec_exception_pending = false;
-		}
-	}
-
-	/* an exception above clears MSR[POW], so this only enters if still set */
-	if (unlikely(state->msr & PPCEMU_MSR_POW))
-		check_power_state(state);
+	if (unlikely(++state->instr_count >= atomic_load_explicit(&state->next_event, memory_order_relaxed)))
+		handle_events(state);
 }

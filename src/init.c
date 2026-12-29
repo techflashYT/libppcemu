@@ -118,6 +118,7 @@ int ppcemu_reset(struct ppcemu_state *state) {
 	s->msr = PPCEMU_MSR_IP;
 	ppcemu_ifetch_invalidate(s);
 	s->ready = true;
+	s->running = true;
 	exception_fire(s, EXCEPTION_RESET);
 
 	return 0;

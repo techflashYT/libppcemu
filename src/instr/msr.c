@@ -8,6 +8,8 @@
 
 void do_mtmsr(struct _ppcemu_state *state, uint rS) {
 	state->msr = state->gpr[rS];
+	/* may unmask a pending interrupt, or enter a low-power mode */
+	ppcemu_kick(state);
 }
 
 

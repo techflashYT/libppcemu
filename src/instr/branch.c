@@ -51,6 +51,8 @@ void do_rfi(struct _ppcemu_state *state, u32 inst) {
 		ppcemu_cache_invalidate_all(&state->icache);
 	}
 	state->msr = srr1;
+	/* may unmask a pending interrupt */
+	ppcemu_kick(state);
 
 	verbose("rfi branched from 0x%08x -> 0x%08x\r\n", oldpc, state->pc);
 	state->branched = true;

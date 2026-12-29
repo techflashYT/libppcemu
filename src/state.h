@@ -19,6 +19,7 @@
 struct _ppcemu_state {
 	/* emulator state */
 	bool ready;
+	bool running; /* ready, and not in a low-power mode */
 	bool branched;
 	enum ppcemu_cpu_model model;
 	u32 caps;
@@ -26,7 +27,15 @@ struct _ppcemu_state {
 	ppcemu_loadstore_hook loadstore_hook;
 	uint bus_speed_khz;
 	uint c2b_mult;
-	uint instr_count;
+	u64 instr_count;
+	/*
+	 * Once instr_count reaches this, ppcemu_step() has something to do besides
+	 * executing instructions.  Also written by ppcemu_external_interrupt(),
+	 * which may be called from another thread.
+	 */
+	atomic_uint_fast64_t next_event;
+	/* TB, DEC and PMC1 are only current as of this instr_count, see ppcemu_time_sync() */
+	u64 synced_count;
 	u64 tb;
 	struct cache icache;
 	struct cache dcache;
@@ -80,5 +89,17 @@ struct _ppcemu_state {
 };
 
 void ppcemu_rt_throttle(struct ppcemu_state *state);
+
+/* make TB, DEC and PMC1 current: required before writing them or reading them in the guest */
+void ppcemu_time_sync(struct _ppcemu_state *state);
+/* the current values, without modifying any state, so usable from other threads */
+u64 ppcemu_time_peek_tb(const struct _ppcemu_state *state);
+u32 ppcemu_time_peek_dec(const struct _ppcemu_state *state);
+u32 ppcemu_time_peek_pmc1(const struct _ppcemu_state *state);
+
+/* have the current (or next) step re-evaluate interrupts, power state and timers */
+static inline void ppcemu_kick(struct _ppcemu_state *state) {
+	atomic_store_explicit(&state->next_event, 0, memory_order_seq_cst);
+}
 
 #endif /* _LIBPPCEMU_INTERNAL_STATE_H */

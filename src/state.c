@@ -67,6 +67,11 @@ uint32_t ppcemu_get_spr(struct ppcemu_state *state, unsigned int sprn) {
 	if (idx == -1)
 		return 0xffffffff;
 
+	if (sprn == PPCEMU_SPRN_DEC)
+		return ppcemu_time_peek_dec(s);
+	if (sprn == PPCEMU_SPRN_PMC1)
+		return ppcemu_time_peek_pmc1(s);
+
 	return s->sprs[idx];
 }
 
@@ -77,8 +82,10 @@ void ppcemu_set_spr(struct ppcemu_state *state, unsigned int sprn, uint32_t val)
 	if (idx == -1)
 		return;
 
+	ppcemu_time_sync(s);
 	s->sprs[idx] = val;
 	ppcemu_ifetch_invalidate(s);
+	ppcemu_kick(s);
 }
 
 uint32_t ppcemu_get_cr(struct ppcemu_state *state) {
@@ -100,11 +107,12 @@ void ppcemu_set_msr(struct ppcemu_state *state, uint32_t val) {
 	REAL_STATE;
 	s->msr = val;
 	ppcemu_ifetch_invalidate(s);
+	ppcemu_kick(s);
 }
 
 uint64_t ppcemu_get_tb(struct ppcemu_state *state) {
 	REAL_STATE;
-	return s->tb;
+	return ppcemu_time_peek_tb(s);
 }
 
 void ppcemu_set_loglevel(enum ppcemu_log_source source, enum ppcemu_loglevel level) {
@@ -159,7 +167,7 @@ static void ppcemu_rt_reseed(struct ppcemu_state *state) {
 	s->rt_epoch_sec = tv.tv_sec;
 	s->rt_epoch_usec = tv.tv_usec;
 	#endif
-	s->rt_epoch_tb = s->tb;
+	s->rt_epoch_tb = ppcemu_time_peek_tb(s);
 }
 
 void ppcemu_rt_throttle(struct ppcemu_state *state) {
@@ -218,6 +226,7 @@ void ppcemu_set_timing_mode(struct ppcemu_state *state, enum ppcemu_timing_mode 
 	}
 
 	ppcemu_rt_reseed(state);
+	ppcemu_kick(s);
 }
 
 void ppcemu_set_loadstore_hook(struct ppcemu_state *state, ppcemu_loadstore_hook hook) {
@@ -229,7 +238,10 @@ void ppcemu_set_loadstore_hook(struct ppcemu_state *state, ppcemu_loadstore_hook
 void ppcemu_external_interrupt(struct ppcemu_state *state, bool asserted) {
 	REAL_STATE;
 
-	atomic_store_explicit(&s->external_interrupt_pending, asserted, memory_order_relaxed);
+	/* the order matters, see schedule_next_event() */
+	atomic_store_explicit(&s->external_interrupt_pending, asserted, memory_order_seq_cst);
+	if (asserted)
+		ppcemu_kick(s);
 }
 
 void ppcemu_set_cache_mode(struct ppcemu_state *state, enum ppcemu_cache_mode mode) {

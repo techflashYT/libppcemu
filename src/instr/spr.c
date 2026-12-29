@@ -17,8 +17,27 @@
 /* TODO: check MSR[PR] on SPR R/W */
 void do_mtspr(struct _ppcemu_state *state, uint rS, uint sprn) {
 	/* TODO: this is probably a bit inefficient */
-	/* HID0[ICE] and friends change how the next fetch behaves */
-	ppcemu_ifetch_invalidate(state);
+	/*
+	 * HID0[ICE] and HID4[SBE] change how the next fetch behaves.  Other SPRs
+	 * which affect translation flush the TLB below, which covers fetching.
+	 */
+	if (sprn == PPCEMU_SPRN_HID0 || sprn == PPCEMU_SPRN_HID4)
+		ppcemu_ifetch_invalidate(state);
+
+	switch (sprn) {
+	case PPCEMU_SPRN_DEC:
+	case PPCEMU_SPRN_TBU_OEA:
+	case PPCEMU_SPRN_TBU_VEA:
+	case PPCEMU_SPRN_TBL_OEA:
+	case PPCEMU_SPRN_TBL_VEA:
+	case PPCEMU_SPRN_PMC1: {
+		ppcemu_time_sync(state);
+		ppcemu_kick(state);
+		break;
+	}
+	default:
+		break;
+	}
 
 	switch (sprn) {
 	case PPCEMU_SPRN_XER:
@@ -191,6 +210,20 @@ void do_mtspr(struct _ppcemu_state *state, uint rS, uint sprn) {
 }
 
 void do_mfspr(struct _ppcemu_state *state, uint rD, uint sprn) {
+	switch (sprn) {
+	case PPCEMU_SPRN_DEC:
+	case PPCEMU_SPRN_TBU_OEA:
+	case PPCEMU_SPRN_TBU_VEA:
+	case PPCEMU_SPRN_TBL_OEA:
+	case PPCEMU_SPRN_TBL_VEA:
+	case PPCEMU_SPRN_PMC1: {
+		ppcemu_time_sync(state);
+		break;
+	}
+	default:
+		break;
+	}
+
 	switch (sprn) {
 	case PPCEMU_SPRN_XER:
 	case PPCEMU_SPRN_LR:
