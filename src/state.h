@@ -63,6 +63,8 @@ struct _ppcemu_state {
 	} fpr[32];
 	/* the 750CL register file has distinct internal PS and double formats */
 	bool fpr_is_ps[32];
+	/* ps1 of each FPR which currently holds a double, as that leaves it alone */
+	u32 fpr_ps1[32];
 	u32 fpcsr;
 	u32 cr;
 	u32 pc;

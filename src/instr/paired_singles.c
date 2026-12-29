@@ -76,6 +76,16 @@ enum ps_lane {
 };
 
 static inline u32 ps_get_u32(struct _ppcemu_state *state, uint fr, enum ps_lane lane) {
+	union ps_bits b;
+
+	if (!state->fpr_is_ps[fr]) {
+		if (lane == PS_LANE_1)
+			return state->fpr_ps1[fr];
+
+		b.f = (float)state->fpr[fr].dblPrec;
+		return b.u;
+	}
+
 	if (lane == PS_LANE_0)
 		return (u32)(state->fpr[fr].u64 >> 32);
 
@@ -90,6 +100,7 @@ static inline float ps_get_f32(struct _ppcemu_state *state, uint fr, enum ps_lan
 }
 
 static inline void ps_set_u32(struct _ppcemu_state *state, uint fr, enum ps_lane lane, u32 val) {
+	fpr_to_ps(state, fr);
 	if (lane == PS_LANE_0)
 		state->fpr[fr].u64 = ((u64)val << 32) | (u32)state->fpr[fr].u64;
 	else
@@ -462,10 +473,13 @@ u32 do_psq_st(struct _ppcemu_state *state, uint frS, uint rA, uint W, uint PSQ, 
 }
 
 void do_ps_mr(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
-	u32 hid2;
+	u32 hid2, b0, b1;
 
 	PS_ENFORCE_CAP_IDX("ps_mr");
-	state->fpr[frD] = state->fpr[frB]; /* technically it's broken up into 2 moves but this is functionally what it does */
+	b0 = ps_get_u32(state, frB, PS_LANE_0);
+	b1 = ps_get_u32(state, frB, PS_LANE_1);
+	/* technically it's broken up into 2 moves but this is functionally what it does */
+	state->fpr[frD].u64 = ((u64)b0 << 32) | b1;
 	state->fpr_is_ps[frD] = true;
 
 	/* TODO: Update CR1 if Rc */

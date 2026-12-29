@@ -52,8 +52,8 @@ static double get_double(const struct _ppcemu_state *state, uint fr) {
 }
 
 static void set_double(struct _ppcemu_state *state, uint fr, double val) {
+	fpr_save_ps1(state, fr);
 	state->fpr[fr].dblPrec = val;
-	state->fpr_is_ps[fr] = false;
 }
 
 #define ENFORCE_MSR_FP(x) \
@@ -99,14 +99,14 @@ u32 do_lf_common(struct _ppcemu_state *state, uint frD, uint rA, i32 d, uint wid
 			val.doubleFloat = (double)val.singleFloat[0];
 
 			/* store that double back into the FPR */
+			fpr_save_ps1(state, frD);
 			state->fpr[frD].u64 = val.u64;
-			state->fpr_is_ps[frD] = false;
 		}
 	}
 	else if (width == 8) {
+		fpr_save_ps1(state, frD);
 		state->fpr[frD].u64 = ((u64)ppcemu_be32_to_cpu(val.u32[0]) << 32) |
 					ppcemu_be32_to_cpu(val.u32[1]);
-		state->fpr_is_ps[frD] = false;
 	}
 
 	return ea;
@@ -167,10 +167,13 @@ void do_fmr(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 
 	if (paired_single_mode(state) && state->fpr_is_ps[frB]) {
 		/* in PS mode fmr copies ps0 and leaves the destination ps1 unchanged */
+		fpr_to_ps(state, frD);
 		state->fpr[frD].u64 = (state->fpr[frB].u64 & 0xffffffff00000000ull) |
 					 (state->fpr[frD].u64 & 0xffffffffull);
 		state->fpr_is_ps[frD] = true;
 	} else {
+		if (!state->fpr_is_ps[frB])
+			fpr_save_ps1(state, frD);
 		state->fpr[frD].u64 = state->fpr[frB].u64;
 		state->fpr_is_ps[frD] = state->fpr_is_ps[frB];
 	}
@@ -240,8 +243,8 @@ void do_fctiwz(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 	rounded = trunc(get_double(state, frB));
 	asi32 = (i32)rounded;
 
+	fpr_save_ps1(state, frD);
 	state->fpr[frD].u64 = (state->fpr[frD].u64 & 0xffffffff00000000ull) | (u32)asi32;
-	state->fpr_is_ps[frD] = false;
 	/* TODO: Update CR1 if Rc */
 	(void)Rc;
 }
@@ -258,6 +261,7 @@ void do_frsp(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 		/* frsp defines ps0 only; the 750CL UM explicitly leaves ps1 undefined */
 		union fp_val val;
 		val.singleFloat[0] = rounded;
+		fpr_to_ps(state, frD);
 		state->fpr[frD].u64 = ((u64)val.u32[0] << 32) | (u32)state->fpr[frD].u64;
 		state->fpr_is_ps[frD] = true;
 	}
@@ -407,6 +411,8 @@ void do_fcmpu(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
 void do_fneg(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 	ENFORCE_MSR_FP();
 
+	if (!state->fpr_is_ps[frB])
+		fpr_save_ps1(state, frD);
 	state->fpr[frD].u64 = state->fpr[frB].u64 ^ (1ull << 63);
 	state->fpr_is_ps[frD] = state->fpr_is_ps[frB];
 
@@ -417,6 +423,8 @@ void do_fneg(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 void do_fabs(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 	ENFORCE_MSR_FP();
 
+	if (!state->fpr_is_ps[frB])
+		fpr_save_ps1(state, frD);
 	state->fpr[frD].u64 = state->fpr[frB].u64 & ~(1ull << 63);
 	state->fpr_is_ps[frD] = state->fpr_is_ps[frB];
 
@@ -513,8 +521,8 @@ void do_fres(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 void do_mffs(struct _ppcemu_state *state, uint frD, uint Rc) {
 	ENFORCE_MSR_FP();
 
+	fpr_save_ps1(state, frD);
 	state->fpr[frD].u64 = (state->fpr[frD].u64 & 0xffffffff00000000ull) | state->fpcsr;
-	state->fpr_is_ps[frD] = false;
 
 	/* TODO: Update CR1 if Rc */
 	(void)Rc;
