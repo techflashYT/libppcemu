@@ -173,6 +173,10 @@ static void _do_ps_merge00(struct _ppcemu_state *state, u32 inst) { do_ps_merge0
 static void _do_ps_merge01(struct _ppcemu_state *state, u32 inst) { do_ps_merge01(state, INST_XO_frD(inst), INST_XO_frA(inst), INST_XO_frB(inst), INST_XO_Rc(inst)); }
 static void _do_ps_merge10(struct _ppcemu_state *state, u32 inst) { do_ps_merge10(state, INST_XO_frD(inst), INST_XO_frA(inst), INST_XO_frB(inst), INST_XO_Rc(inst)); }
 static void _do_ps_merge11(struct _ppcemu_state *state, u32 inst) { do_ps_merge11(state, INST_XO_frD(inst), INST_XO_frA(inst), INST_XO_frB(inst), INST_XO_Rc(inst)); }
+static void _do_psq_lx(struct _ppcemu_state *state, u32 inst) { NO_RC(); do_psq_lx(state, INST_PSX_frD(inst), INST_PSX_rA(inst), INST_PSX_rB(inst), INST_PSX_W(inst), INST_PSX_PSQ(inst)); }
+static void _do_psq_lux(struct _ppcemu_state *state, u32 inst) { NO_RC(); do_psq_lux(state, INST_PSX_frD(inst), INST_PSX_rA(inst), INST_PSX_rB(inst), INST_PSX_W(inst), INST_PSX_PSQ(inst)); }
+static void _do_psq_stx(struct _ppcemu_state *state, u32 inst) { NO_RC(); do_psq_stx(state, INST_PSX_frS(inst), INST_PSX_rA(inst), INST_PSX_rB(inst), INST_PSX_W(inst), INST_PSX_PSQ(inst)); }
+static void _do_psq_stux(struct _ppcemu_state *state, u32 inst) { NO_RC(); do_psq_stux(state, INST_PSX_frS(inst), INST_PSX_rA(inst), INST_PSX_rB(inst), INST_PSX_W(inst), INST_PSX_PSQ(inst)); }
 static void _do_ps_mr(struct _ppcemu_state *state, u32 inst) { if (INST_XO_rA(inst)) { exception_fire(state, EXCEPTION_PROGRAM); return; }; do_ps_mr(state, INST_XO_frD(inst), INST_XO_frB(inst), INST_XO_Rc(inst)); }
 static void _do_ps_sum0(struct _ppcemu_state *state, u32 inst) { do_ps_sum0(state, INST_A_frD(inst), INST_A_frA(inst), INST_A_frB(inst), INST_A_frC(inst), INST_A_Rc(inst)); }
 static void _do_ps_sum1(struct _ppcemu_state *state, u32 inst) { do_ps_sum1(state, INST_A_frD(inst), INST_A_frA(inst), INST_A_frB(inst), INST_A_frC(inst), INST_A_Rc(inst)); }
@@ -441,69 +445,69 @@ static void (*opc19_handlers[1024])(struct _ppcemu_state *state, u32 inst) = {
 };
 
 static void (*opc4_handlers[1024])(struct _ppcemu_state *state, u32 inst) = {
-	/* 0  */   do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 0  */   do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 16 */   do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 32 */   _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 32 */   _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 48 */   do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 64 */   do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_mr,  do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 64 */   do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, _do_ps_mr,  do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 80 */   do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 96 */   _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 96 */   _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 112 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 128 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 128 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 144 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 160 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 160 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 176 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 192 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 192 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 208 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 224 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 224 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 240 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 256 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 256 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 272 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 288 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 288 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 304 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 320 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 320 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 336 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 352 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 352 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 368 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 384 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 384 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 400 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 416 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 416 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 432 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 448 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 448 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 464 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 480 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 480 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 496 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 512 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 512 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 528 */  _do_ps_merge00, do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 544 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 544 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 560 */  _do_ps_merge01, do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 576 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 576 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 592 */  _do_ps_merge10, do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 608 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 608 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 624 */  _do_ps_merge11, do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 640 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 640 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 656 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 672 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 672 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 688 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 704 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 704 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 720 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 736 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 736 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 752 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 768 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 768 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 784 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 800 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 800 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 816 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 832 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 832 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 848 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 864 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 864 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 880 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 896 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 896 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 912 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 928 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 928 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 944 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 960 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 960 */  do_illegal,     do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lx, _do_psq_stx, do_illegal, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 976 */  do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, do_illegal, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
-	/* 992 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
+	/* 992 */  _do_ps_cmpo0,   do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, _do_psq_lux, _do_psq_stux, _do_ps_neg, do_illegal, _do_ps_sum0,   _do_ps_sum1, _do_ps_muls0, _do_ps_muls1, _do_ps_madds0, _do_ps_madds1,
 	/* 1008 */ do_illegal,     do_illegal, do_illegal, do_illegal, _do_ps_sub, _do_ps_add, _do_dcbz_l, do_illegal, _do_ps_res, _do_ps_mul, _do_ps_rsqrte, do_illegal,  _do_ps_msub,  _do_ps_madd,  _do_ps_nmsub,  _do_ps_nmadd,
 }  ;
 
@@ -740,11 +744,11 @@ void _ppcemu_decode_exec(struct _ppcemu_state *state, u32 inst) {
 		break;
 	}
 	case 56: { /* psq_l */
-		do_psq_l(state, INST_PS_frD(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst));
+		do_psq_l(state, INST_PS_frD(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), false);
 		break;
 	}
 	case 57: { /* psq_lu */
-		do_psq_lu(state, INST_PS_frD(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst));
+		do_psq_l(state, INST_PS_frD(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), true);
 		break;
 	}
 	case 59: { /* A form instructions */
@@ -753,11 +757,11 @@ void _ppcemu_decode_exec(struct _ppcemu_state *state, u32 inst) {
 		break;
 	}
 	case 60: { /* psq_st */
-		do_psq_st(state, INST_PS_frS(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst));
+		do_psq_st(state, INST_PS_frS(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), false);
 		break;
 	}
 	case 61: { /* psq_stu */
-		do_psq_stu(state, INST_PS_frS(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst));
+		do_psq_st(state, INST_PS_frS(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), true);
 		break;
 	}
 	case 63: { /* A and X form instructions */

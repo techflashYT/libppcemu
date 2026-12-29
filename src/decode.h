@@ -104,6 +104,14 @@
 #define INST_PS_PSQ(inst)    (((inst) & 0x00007000) >> 12)
 #define INST_PS_D(inst)      (((inst) & 0x00000fff) >> 0)
 
+/* 0..5 = Opcode; 6..10 = frS/frD; 11..15 = rA; 16..20 = rB; 21 = W; 22..24 = PSQ; 25..30 = XO; 31 = 0 */
+#define INST_PSX_frS(inst)   INST_PS_frS(inst)
+#define INST_PSX_frD(inst)   INST_PS_frD(inst)
+#define INST_PSX_rA(inst)    INST_PS_rA(inst)
+#define INST_PSX_rB(inst)    (((inst) & 0x0000f800) >> 11)
+#define INST_PSX_W(inst)     (((inst) & 0x00000400) >> 10)
+#define INST_PSX_PSQ(inst)   (((inst) & 0x00000380) >> 7)
+
 /* 0..5 = Opcode; 6..8 = crfD; 9..15 = //; 16..19 = IMM; 20 = //; 21..30 = XO; 31 = Rc */
 /* TODO: is this encoding used anywhere else?  manual just calls it "X" like many others */
 #define INST_MTFSFI_IMM(inst) (((inst) & 0x0000f000) >> 12)

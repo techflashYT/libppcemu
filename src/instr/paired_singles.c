@@ -155,28 +155,15 @@ static inline void ps_set_f32(struct _ppcemu_state *state, uint fr, enum ps_lane
 #define PS_ENFORCE_CAP_LS(instr) PS_ENFORCE_CAP_LS_RET(instr, return)
 
 
-u32 do_psq_l(struct _ppcemu_state *state, uint frD, uint rA, uint W, uint PSQ, u16 d) {
-	u32 hid2, b, ea, gqr, ld_scale;
-	i32 di32;
+static bool psq_load(struct _ppcemu_state *state, uint frD, u32 ea, uint W, uint PSQ) {
+	u32 gqr, ld_scale;
 	u16 u16Val;
-	i16 di16, i16Val;
+	i16 i16Val;
 	u8 u8Val;
 	i8 i8Val;
 	enum ppcemu_gqr_quantization_type ld_type;
 	enum virt2phys_err v2p_err;
 	union ps_bits ps0, ps1;
-
-	PS_ENFORCE_CAP_LS_RET("psq_l", return 0);
-	di16 = (i16)(d << 4);
-	di16 >>= 4; /* sign extend 12->16 bit */
-	di32 = (i32)di16; /* sign-extend 16->32 bit */
-
-	if (rA)
-		b = state->gpr[rA];
-	else
-		b = 0;
-
-	ea = b + di32;
 
 	/* determine load quantization type */
 	gqr = state->sprs[ppcemu_gqrn_to_spr_idx(PSQ)];
@@ -190,11 +177,11 @@ u32 do_psq_l(struct _ppcemu_state *state, uint frD, uint rA, uint W, uint PSQ, u
 	case PPCEMU_GQR_QUANTIZATION_SINGLE: {
 		v2p_err = _do_basic_load(state, 4, ea, &ps0.u);
 		if (v2p_err != V2P_SUCCESS)
-			return 0;
+			return false;
 		if (!W) {
 			v2p_err = _do_basic_load(state, 4, ea + 4, &ps1.u);
 			if (v2p_err != V2P_SUCCESS)
-				return 0;
+				return false;
 			ps1.u = ppcemu_be32_to_cpu(ps1.u);
 		}
 
@@ -206,13 +193,13 @@ u32 do_psq_l(struct _ppcemu_state *state, uint frD, uint rA, uint W, uint PSQ, u
 	case PPCEMU_GQR_QUANTIZATION_U8: {
 		v2p_err = _do_basic_load(state, 1, ea, &u8Val);
 		if (v2p_err != V2P_SUCCESS)
-			return 0;
+			return false;
 
 		ps0.f = ((float)u8Val) * dequantize_table[ld_scale];
 		if (!W) {
 			v2p_err = _do_basic_load(state, 1, ea + 1, &u8Val);
 			if (v2p_err != V2P_SUCCESS)
-				return 0;
+				return false;
 			ps1.f = ((float)u8Val) * dequantize_table[ld_scale];
 		}
 
@@ -224,14 +211,14 @@ u32 do_psq_l(struct _ppcemu_state *state, uint frD, uint rA, uint W, uint PSQ, u
 	case PPCEMU_GQR_QUANTIZATION_U16: {
 		v2p_err = _do_basic_load(state, 2, ea, &u16Val);
 		if (v2p_err != V2P_SUCCESS)
-			return 0;
+			return false;
 
 		u16Val = ppcemu_be16_to_cpu(u16Val);
 		ps0.f = ((float)u16Val) * dequantize_table[ld_scale];
 		if (!W) {
 			v2p_err = _do_basic_load(state, 2, ea + 2, &u16Val);
 			if (v2p_err != V2P_SUCCESS)
-				return 0;
+				return false;
 			u16Val = ppcemu_be16_to_cpu(u16Val);
 			ps1.f = ((float)u16Val) * dequantize_table[ld_scale];
 		}
@@ -244,13 +231,13 @@ u32 do_psq_l(struct _ppcemu_state *state, uint frD, uint rA, uint W, uint PSQ, u
 	case PPCEMU_GQR_QUANTIZATION_I8: {
 		v2p_err = _do_basic_load(state, 1, ea, &i8Val);
 		if (v2p_err != V2P_SUCCESS)
-			return 0;
+			return false;
 
 		ps0.f = ((float)i8Val) * dequantize_table[ld_scale];
 		if (!W) {
 			v2p_err = _do_basic_load(state, 1, ea + 1, &i8Val);
 			if (v2p_err != V2P_SUCCESS)
-				return 0;
+				return false;
 			ps1.f = ((float)i8Val) * dequantize_table[ld_scale];
 		}
 
@@ -262,14 +249,14 @@ u32 do_psq_l(struct _ppcemu_state *state, uint frD, uint rA, uint W, uint PSQ, u
 	case PPCEMU_GQR_QUANTIZATION_I16: {
 		v2p_err = _do_basic_load(state, 2, ea, &i16Val);
 		if (v2p_err != V2P_SUCCESS)
-			return 0;
+			return false;
 
 		i16Val = ppcemu_be16_to_cpu(i16Val);
 		ps0.f = ((float)i16Val) * dequantize_table[ld_scale];
 		if (!W) {
 			v2p_err = _do_basic_load(state, 2, ea + 2, &i16Val);
 			if (v2p_err != V2P_SUCCESS)
-				return 0;
+				return false;
 			i16Val = ppcemu_be16_to_cpu(i16Val);
 			ps1.f = ((float)i16Val) * dequantize_table[ld_scale];
 		}
@@ -282,35 +269,22 @@ u32 do_psq_l(struct _ppcemu_state *state, uint frD, uint rA, uint W, uint PSQ, u
 	default: {
 		error("Unimplemented psq_l quantization: %u\r\n", ld_type);
 		exception_fire(state, EXCEPTION_PROGRAM);
-		break;
+		return false;
 	}
 	}
 
-	return ea;
+	return true;
 }
 
-u32 do_psq_st(struct _ppcemu_state *state, uint frS, uint rA, uint W, uint PSQ, u16 d) {
-	u32 hid2, b, ea, gqr, st_scale;
-	i32 di32;
+static bool psq_store(struct _ppcemu_state *state, uint frS, u32 ea, uint W, uint PSQ) {
+	u32 gqr, st_scale;
 	u16 u16Val;
-	i16 di16, i16Val;
+	i16 i16Val;
 	u8 u8Val;
 	i8 i8Val;
 	enum ppcemu_gqr_quantization_type st_type;
 	enum virt2phys_err v2p_err;
 	union ps_bits ps0, ps1;
-
-	PS_ENFORCE_CAP_LS_RET("psq_st", return 0);
-	di16 = (i16)(d << 4);
-	di16 >>= 4; /* sign extend 12->16 bit */
-	di32 = (i32)di16; /* sign-extend 16->32 bit */
-
-	if (rA)
-		b = state->gpr[rA];
-	else
-		b = 0;
-
-	ea = b + di32;
 
 	/* determine load quantization type */
 	gqr = state->sprs[ppcemu_gqrn_to_spr_idx(PSQ)];
@@ -325,11 +299,11 @@ u32 do_psq_st(struct _ppcemu_state *state, uint frS, uint rA, uint W, uint PSQ, 
 
 		v2p_err = _do_basic_store(state, 4, ea, &ps0.u);
 		if (v2p_err != V2P_SUCCESS)
-			return 0;
+			return false;
 		if (!W) {
 			v2p_err = _do_basic_store(state, 4, ea + 4, &ps1.u);
 			if (v2p_err != V2P_SUCCESS)
-				return 0;
+				return false;
 		}
 
 		break;
@@ -356,12 +330,12 @@ u32 do_psq_st(struct _ppcemu_state *state, uint frS, uint rA, uint W, uint PSQ, 
 
 		v2p_err = _do_basic_store(state, 1, ea, &u8Val);
 		if (v2p_err != V2P_SUCCESS)
-			return 0;
+			return false;
 		if (!W) {
 			u8Val = (u8)ps1.f;
 			v2p_err = _do_basic_store(state, 1, ea + 1, &u8Val);
 			if (v2p_err != V2P_SUCCESS)
-				return 0;
+				return false;
 		}
 
 		break;
@@ -388,12 +362,12 @@ u32 do_psq_st(struct _ppcemu_state *state, uint frS, uint rA, uint W, uint PSQ, 
 
 		v2p_err = _do_basic_store(state, 1, ea, &i8Val);
 		if (v2p_err != V2P_SUCCESS)
-			return 0;
+			return false;
 		if (!W) {
 			i8Val = (i8)ps1.f;
 			v2p_err = _do_basic_store(state, 1, ea + 1, &i8Val);
 			if (v2p_err != V2P_SUCCESS)
-				return 0;
+				return false;
 		}
 
 		break;
@@ -420,12 +394,12 @@ u32 do_psq_st(struct _ppcemu_state *state, uint frS, uint rA, uint W, uint PSQ, 
 
 		v2p_err = _do_basic_store(state, 2, ea, &u16Val);
 		if (v2p_err != V2P_SUCCESS)
-			return 0;
+			return false;
 		if (!W) {
 			u16Val = ppcemu_cpu_to_be16((u16)ps1.f);
 			v2p_err = _do_basic_store(state, 2, ea + 2, &u16Val);
 			if (v2p_err != V2P_SUCCESS)
-				return 0;
+				return false;
 		}
 
 		break;
@@ -452,12 +426,12 @@ u32 do_psq_st(struct _ppcemu_state *state, uint frS, uint rA, uint W, uint PSQ, 
 
 		v2p_err = _do_basic_store(state, 2, ea, &i16Val);
 		if (v2p_err != V2P_SUCCESS)
-			return 0;
+			return false;
 		if (!W) {
 			i16Val = ppcemu_cpu_to_be16((i16)ps1.f);
 			v2p_err = _do_basic_store(state, 2, ea + 2, &i16Val);
 			if (v2p_err != V2P_SUCCESS)
-				return 0;
+				return false;
 		}
 
 		break;
@@ -465,11 +439,115 @@ u32 do_psq_st(struct _ppcemu_state *state, uint frS, uint rA, uint W, uint PSQ, 
 	default: {
 		error("Unimplemented psq_st quantization: %u\r\n", st_type);
 		exception_fire(state, EXCEPTION_PROGRAM);
-		break;
+		return false;
 	}
 	}
 
-	return ea;
+	return true;
+}
+
+void do_psq_l(struct _ppcemu_state *state, uint frD, uint rA, uint W, uint PSQ, u16 d, bool update) {
+	u32 hid2, b, ea;
+	i32 di32;
+	i16 di16;
+
+	PS_ENFORCE_CAP_LS("psq_l");
+	if (update && !rA) {
+		exception_fire(state, EXCEPTION_PROGRAM);
+		return;
+	}
+
+	di16 = (i16)(d << 4);
+	di16 >>= 4; /* sign extend 12->16 bit */
+	di32 = (i32)di16; /* sign-extend 16->32 bit */
+
+	if (rA)
+		b = state->gpr[rA];
+	else
+		b = 0;
+
+	ea = b + di32;
+
+	if (psq_load(state, frD, ea, W, PSQ) && update)
+		state->gpr[rA] = ea;
+}
+
+void do_psq_st(struct _ppcemu_state *state, uint frS, uint rA, uint W, uint PSQ, u16 d, bool update) {
+	u32 hid2, b, ea;
+	i32 di32;
+	i16 di16;
+
+	PS_ENFORCE_CAP_LS("psq_st");
+	if (update && !rA) {
+		exception_fire(state, EXCEPTION_PROGRAM);
+		return;
+	}
+
+	di16 = (i16)(d << 4);
+	di16 >>= 4; /* sign extend 12->16 bit */
+	di32 = (i32)di16; /* sign-extend 16->32 bit */
+
+	if (rA)
+		b = state->gpr[rA];
+	else
+		b = 0;
+
+	ea = b + di32;
+
+	if (psq_store(state, frS, ea, W, PSQ) && update)
+		state->gpr[rA] = ea;
+}
+
+void do_psq_lx(struct _ppcemu_state *state, uint frD, uint rA, uint rB, uint W, uint PSQ) {
+	u32 hid2, b;
+
+	PS_ENFORCE_CAP_IDX("psq_lx");
+	if (rA)
+		b = state->gpr[rA];
+	else
+		b = 0;
+
+	psq_load(state, frD, b + state->gpr[rB], W, PSQ);
+}
+
+void do_psq_lux(struct _ppcemu_state *state, uint frD, uint rA, uint rB, uint W, uint PSQ) {
+	u32 hid2, ea;
+
+	PS_ENFORCE_CAP_IDX("psq_lux");
+	if (!rA) {
+		exception_fire(state, EXCEPTION_PROGRAM);
+		return;
+	}
+
+	ea = state->gpr[rA] + state->gpr[rB];
+	if (psq_load(state, frD, ea, W, PSQ))
+		state->gpr[rA] = ea;
+}
+
+void do_psq_stx(struct _ppcemu_state *state, uint frS, uint rA, uint rB, uint W, uint PSQ) {
+	u32 hid2, b;
+
+	PS_ENFORCE_CAP_IDX("psq_stx");
+	if (rA)
+		b = state->gpr[rA];
+	else
+		b = 0;
+
+	psq_store(state, frS, b + state->gpr[rB], W, PSQ);
+}
+
+void do_psq_stux(struct _ppcemu_state *state, uint frS, uint rA, uint rB, uint W, uint PSQ) {
+	u32 hid2, ea;
+
+	PS_ENFORCE_CAP_IDX("psq_stux");
+	if (!rA) {
+		exception_fire(state, EXCEPTION_PROGRAM);
+		return;
+	}
+
+	ea = state->gpr[rA] + state->gpr[rB];
+	if (psq_store(state, frS, ea, W, PSQ))
+		state->gpr[rA] = ea;
 }
 
 void do_ps_mr(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
