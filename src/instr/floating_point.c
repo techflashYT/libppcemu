@@ -384,11 +384,21 @@ void do_fsub_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, u
 	(void)Rc;
 }
 
-void do_fcmpu(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
+/* must look at the raw bits, converting a single to double quiets it */
+static bool is_snan(const struct _ppcemu_state *state, uint fr) {
+	u32 ps0;
+
+	if (state->fpr_is_ps[fr]) {
+		ps0 = (u32)(state->fpr[fr].u64 >> 32);
+		return IS_SNAN(ps0);
+	}
+
+	return isnan(state->fpr[fr].dblPrec) && !(state->fpr[fr].u64 & (1ull << 51));
+}
+
+static u8 do_fcmp_common(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
 	u8 c = 0;
 	double a, b;
-
-	ENFORCE_MSR_FP();
 
 	a = get_double(state, frA);
 	b = get_double(state, frB);
@@ -405,7 +415,32 @@ void do_fcmpu(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
 	state->fpcsr |= ((u32)c << 12);
 	cr_set_field(state, crfD, c);
 
-	/* TODO: check SNaN? */
+	return c;
+}
+
+void do_fcmpu(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
+	ENFORCE_MSR_FP();
+
+	if (do_fcmp_common(state, crfD, frA, frB) != 1)
+		return;
+
+	if (is_snan(state, frA) || is_snan(state, frB))
+		state->fpcsr |= FPSCR_VXSNAN;
+}
+
+void do_fcmpo(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
+	ENFORCE_MSR_FP();
+
+	if (do_fcmp_common(state, crfD, frA, frB) != 1)
+		return;
+
+	if (is_snan(state, frA) || is_snan(state, frB)) {
+		state->fpcsr |= FPSCR_VXSNAN;
+		if ((state->fpcsr & FPSCR_VE) == 0)
+			state->fpcsr |= FPSCR_VXVC;
+	}
+	else
+		state->fpcsr |= FPSCR_VXVC;
 }
 
 void do_fneg(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
