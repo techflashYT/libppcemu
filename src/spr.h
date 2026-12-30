@@ -25,7 +25,7 @@
  */
 extern i8 ppcemu_sprn_to_idx_table[PPCEMU_SPRN_TABLE_SIZE];
 
-static __inline__ int ppcemu_sprn_to_idx_switch(int sprn) {
+static __inline__ __attribute__((always_inline)) int ppcemu_sprn_to_idx_switch(int sprn) {
 	switch (sprn) {
 	case PPCEMU_SPRN_XER: return 0;
 	case PPCEMU_SPRN_LR: return 1;
@@ -107,7 +107,7 @@ static __inline__ int ppcemu_sprn_to_idx_switch(int sprn) {
  * runtime sprn instead takes the table lookup, avoiding the switch's compare
  * chain.
  */
-static __inline__ int ppcemu_sprn_to_idx_raw(int sprn) {
+static __inline__ __attribute__((always_inline)) int ppcemu_sprn_to_idx_raw(int sprn) {
 	if (__builtin_constant_p(sprn))
 		return ppcemu_sprn_to_idx_switch(sprn);
 
@@ -117,7 +117,7 @@ static __inline__ int ppcemu_sprn_to_idx_raw(int sprn) {
 	return ppcemu_sprn_to_idx_table[sprn];
 }
 
-static __inline__ int ppcemu_sprn_to_idx(int sprn) {
+static __inline__ __attribute__((always_inline)) int ppcemu_sprn_to_idx(int sprn) {
 	int idx = ppcemu_sprn_to_idx_raw(sprn);
 
 	if (idx == -1)
