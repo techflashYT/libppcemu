@@ -399,7 +399,9 @@ static bool is_snan(const struct _ppcemu_state *state, uint fr) {
 		return IS_SNAN(ps0);
 	}
 
-	return isnan(state->fpr[fr].dblPrec) && !(state->fpr[fr].u64 & ((u64)1 << 51));
+	/* exponent all ones, quiet bit clear, rest of the mantissa nonzero */
+	return (state->fpr[fr].u64 & ((u64)0x7ff8 << 48)) == ((u64)0x7ff0 << 48) &&
+	       (state->fpr[fr].u64 & (((u64)1 << 51) - 1)) != 0;
 }
 
 static u8 do_fcmp_common(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
