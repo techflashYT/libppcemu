@@ -21,44 +21,47 @@
 #include "../mem.h"
 #include "../state.h"
 
+/* 2^n, without C99's long long constants */
+#define BIT64(n) ((u64)1 << (n))
+
 /* dequantize table */
 static const float dequantize_table[] = {
-    1.0 / (1ULL << 0),  1.0 / (1ULL << 1),  1.0 / (1ULL << 2),  1.0 / (1ULL << 3),
-    1.0 / (1ULL << 4),  1.0 / (1ULL << 5),  1.0 / (1ULL << 6),  1.0 / (1ULL << 7),
-    1.0 / (1ULL << 8),  1.0 / (1ULL << 9),  1.0 / (1ULL << 10), 1.0 / (1ULL << 11),
-    1.0 / (1ULL << 12), 1.0 / (1ULL << 13), 1.0 / (1ULL << 14), 1.0 / (1ULL << 15),
-    1.0 / (1ULL << 16), 1.0 / (1ULL << 17), 1.0 / (1ULL << 18), 1.0 / (1ULL << 19),
-    1.0 / (1ULL << 20), 1.0 / (1ULL << 21), 1.0 / (1ULL << 22), 1.0 / (1ULL << 23),
-    1.0 / (1ULL << 24), 1.0 / (1ULL << 25), 1.0 / (1ULL << 26), 1.0 / (1ULL << 27),
-    1.0 / (1ULL << 28), 1.0 / (1ULL << 29), 1.0 / (1ULL << 30), 1.0 / (1ULL << 31),
-    (1ULL << 32),       (1ULL << 31),       (1ULL << 30),       (1ULL << 29),
-    (1ULL << 28),       (1ULL << 27),       (1ULL << 26),       (1ULL << 25),
-    (1ULL << 24),       (1ULL << 23),       (1ULL << 22),       (1ULL << 21),
-    (1ULL << 20),       (1ULL << 19),       (1ULL << 18),       (1ULL << 17),
-    (1ULL << 16),       (1ULL << 15),       (1ULL << 14),       (1ULL << 13),
-    (1ULL << 12),       (1ULL << 11),       (1ULL << 10),       (1ULL << 9),
-    (1ULL << 8),        (1ULL << 7),        (1ULL << 6),        (1ULL << 5),
-    (1ULL << 4),        (1ULL << 3),        (1ULL << 2),        (1ULL << 1),
+    1.0 / BIT64(0),     1.0 / BIT64(1),     1.0 / BIT64(2),     1.0 / BIT64(3),
+    1.0 / BIT64(4),     1.0 / BIT64(5),     1.0 / BIT64(6),     1.0 / BIT64(7),
+    1.0 / BIT64(8),     1.0 / BIT64(9),     1.0 / BIT64(10),    1.0 / BIT64(11),
+    1.0 / BIT64(12),    1.0 / BIT64(13),    1.0 / BIT64(14),    1.0 / BIT64(15),
+    1.0 / BIT64(16),    1.0 / BIT64(17),    1.0 / BIT64(18),    1.0 / BIT64(19),
+    1.0 / BIT64(20),    1.0 / BIT64(21),    1.0 / BIT64(22),    1.0 / BIT64(23),
+    1.0 / BIT64(24),    1.0 / BIT64(25),    1.0 / BIT64(26),    1.0 / BIT64(27),
+    1.0 / BIT64(28),    1.0 / BIT64(29),    1.0 / BIT64(30),    1.0 / BIT64(31),
+    BIT64(32),          BIT64(31),          BIT64(30),          BIT64(29),
+    BIT64(28),          BIT64(27),          BIT64(26),          BIT64(25),
+    BIT64(24),          BIT64(23),          BIT64(22),          BIT64(21),
+    BIT64(20),          BIT64(19),          BIT64(18),          BIT64(17),
+    BIT64(16),          BIT64(15),          BIT64(14),          BIT64(13),
+    BIT64(12),          BIT64(11),          BIT64(10),          BIT64(9),
+    BIT64(8),           BIT64(7),           BIT64(6),           BIT64(5),
+    BIT64(4),           BIT64(3),           BIT64(2),           BIT64(1),
 };
 
 /* quantize table */
 static const float quantize_table[] = {
-    (1ULL << 0),        (1ULL << 1),        (1ULL << 2),        (1ULL << 3),
-    (1ULL << 4),        (1ULL << 5),        (1ULL << 6),        (1ULL << 7),
-    (1ULL << 8),        (1ULL << 9),        (1ULL << 10),       (1ULL << 11),
-    (1ULL << 12),       (1ULL << 13),       (1ULL << 14),       (1ULL << 15),
-    (1ULL << 16),       (1ULL << 17),       (1ULL << 18),       (1ULL << 19),
-    (1ULL << 20),       (1ULL << 21),       (1ULL << 22),       (1ULL << 23),
-    (1ULL << 24),       (1ULL << 25),       (1ULL << 26),       (1ULL << 27),
-    (1ULL << 28),       (1ULL << 29),       (1ULL << 30),       (1ULL << 31),
-    1.0 / (1ULL << 32), 1.0 / (1ULL << 31), 1.0 / (1ULL << 30), 1.0 / (1ULL << 29),
-    1.0 / (1ULL << 28), 1.0 / (1ULL << 27), 1.0 / (1ULL << 26), 1.0 / (1ULL << 25),
-    1.0 / (1ULL << 24), 1.0 / (1ULL << 23), 1.0 / (1ULL << 22), 1.0 / (1ULL << 21),
-    1.0 / (1ULL << 20), 1.0 / (1ULL << 19), 1.0 / (1ULL << 18), 1.0 / (1ULL << 17),
-    1.0 / (1ULL << 16), 1.0 / (1ULL << 15), 1.0 / (1ULL << 14), 1.0 / (1ULL << 13),
-    1.0 / (1ULL << 12), 1.0 / (1ULL << 11), 1.0 / (1ULL << 10), 1.0 / (1ULL << 9),
-    1.0 / (1ULL << 8),  1.0 / (1ULL << 7),  1.0 / (1ULL << 6),  1.0 / (1ULL << 5),
-    1.0 / (1ULL << 4),  1.0 / (1ULL << 3),  1.0 / (1ULL << 2),  1.0 / (1ULL << 1),
+    BIT64(0),           BIT64(1),           BIT64(2),           BIT64(3),
+    BIT64(4),           BIT64(5),           BIT64(6),           BIT64(7),
+    BIT64(8),           BIT64(9),           BIT64(10),          BIT64(11),
+    BIT64(12),          BIT64(13),          BIT64(14),          BIT64(15),
+    BIT64(16),          BIT64(17),          BIT64(18),          BIT64(19),
+    BIT64(20),          BIT64(21),          BIT64(22),          BIT64(23),
+    BIT64(24),          BIT64(25),          BIT64(26),          BIT64(27),
+    BIT64(28),          BIT64(29),          BIT64(30),          BIT64(31),
+    1.0 / BIT64(32),    1.0 / BIT64(31),    1.0 / BIT64(30),    1.0 / BIT64(29),
+    1.0 / BIT64(28),    1.0 / BIT64(27),    1.0 / BIT64(26),    1.0 / BIT64(25),
+    1.0 / BIT64(24),    1.0 / BIT64(23),    1.0 / BIT64(22),    1.0 / BIT64(21),
+    1.0 / BIT64(20),    1.0 / BIT64(19),    1.0 / BIT64(18),    1.0 / BIT64(17),
+    1.0 / BIT64(16),    1.0 / BIT64(15),    1.0 / BIT64(14),    1.0 / BIT64(13),
+    1.0 / BIT64(12),    1.0 / BIT64(11),    1.0 / BIT64(10),    1.0 / BIT64(9),
+    1.0 / BIT64(8),     1.0 / BIT64(7),     1.0 / BIT64(6),     1.0 / BIT64(5),
+    1.0 / BIT64(4),     1.0 / BIT64(3),     1.0 / BIT64(2),     1.0 / BIT64(1),
 };
 
 /*
@@ -72,10 +75,10 @@ union ps_bits {
 
 enum ps_lane {
 	PS_LANE_0 = 0,
-	PS_LANE_1 = 1,
+	PS_LANE_1 = 1
 };
 
-static inline u32 ps_get_u32(struct _ppcemu_state *state, uint fr, enum ps_lane lane) {
+static __inline__ u32 ps_get_u32(struct _ppcemu_state *state, uint fr, enum ps_lane lane) {
 	union ps_bits b;
 
 	if (!state->fpr_is_ps[fr]) {
@@ -92,22 +95,22 @@ static inline u32 ps_get_u32(struct _ppcemu_state *state, uint fr, enum ps_lane 
 	return (u32)state->fpr[fr].u64;
 }
 
-static inline float ps_get_f32(struct _ppcemu_state *state, uint fr, enum ps_lane lane) {
+static __inline__ float ps_get_f32(struct _ppcemu_state *state, uint fr, enum ps_lane lane) {
 	union ps_bits b;
 
 	b.u = ps_get_u32(state, fr, lane);
 	return b.f;
 }
 
-static inline void ps_set_u32(struct _ppcemu_state *state, uint fr, enum ps_lane lane, u32 val) {
+static __inline__ void ps_set_u32(struct _ppcemu_state *state, uint fr, enum ps_lane lane, u32 val) {
 	fpr_to_ps(state, fr);
 	if (lane == PS_LANE_0)
 		state->fpr[fr].u64 = ((u64)val << 32) | (u32)state->fpr[fr].u64;
 	else
-		state->fpr[fr].u64 = (state->fpr[fr].u64 & 0xffffffff00000000ULL) | val;
+		state->fpr[fr].u64 = (state->fpr[fr].u64 & ((u64)0xffffffffu << 32)) | val;
 }
 
-static inline void ps_set_f32(struct _ppcemu_state *state, uint fr, enum ps_lane lane, float val) {
+static __inline__ void ps_set_f32(struct _ppcemu_state *state, uint fr, enum ps_lane lane, float val) {
 	union ps_bits b;
 
 	b.f = val;

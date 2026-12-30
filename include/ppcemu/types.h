@@ -10,6 +10,16 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/*
+ * clang warns about _Bool in C89 mode, even when it comes from <stdbool.h>;
+ * name the very same type through __extension__ instead
+ */
+#if defined(__clang__) && !defined(__cplusplus) && !defined(__STDC_VERSION__)
+__extension__ typedef _Bool ppcemu_bool;
+#undef bool
+#define bool ppcemu_bool
+#endif
+
 /* can't include state.h due to recursive includes, so declare the opaque ppcemu_state here */
 struct ppcemu_state;
 

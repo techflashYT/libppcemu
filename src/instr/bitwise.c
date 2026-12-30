@@ -8,7 +8,7 @@
 #include "../cr.h"
 #include "../state.h"
 
-static inline void set_xer_ca(struct _ppcemu_state *state, bool ca) {
+static __inline__ void set_xer_ca(struct _ppcemu_state *state, bool ca) {
 	u32 xer = state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_XER)];
 	xer = (xer & ~PPCEMU_XER_CA) | (ca ? PPCEMU_XER_CA : 0);
 	state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_XER)] = xer;

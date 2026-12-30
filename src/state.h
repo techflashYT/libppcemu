@@ -100,7 +100,7 @@ u32 ppcemu_time_peek_dec(const struct _ppcemu_state *state);
 u32 ppcemu_time_peek_pmc1(const struct _ppcemu_state *state);
 
 /* have the current (or next) step re-evaluate interrupts, power state and timers */
-static inline void ppcemu_kick(struct _ppcemu_state *state) {
+static __inline__ void ppcemu_kick(struct _ppcemu_state *state) {
 	atomic_store_explicit(&state->next_event, 0, memory_order_seq_cst);
 }
 

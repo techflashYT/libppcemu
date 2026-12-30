@@ -31,7 +31,7 @@
 #define EXCEPTION_THRM    0x1700
 
 /* fire an exception */
-static inline void exception_fire(struct _ppcemu_state *state, uint idx) {
+static __inline__ void exception_fire(struct _ppcemu_state *state, uint idx) {
 	u32 prefix;
 
 	if (state->msr & PPCEMU_MSR_IP)

@@ -22,14 +22,14 @@
 #define FPSCR_VE     (1u << (31 - 24))
 
 /* call before writing a double to an FPR */
-static inline void fpr_save_ps1(struct _ppcemu_state *state, uint fr) {
+static __inline__ void fpr_save_ps1(struct _ppcemu_state *state, uint fr) {
 	if (state->fpr_is_ps[fr])
 		state->fpr_ps1[fr] = (u32)state->fpr[fr].u64;
 	state->fpr_is_ps[fr] = false;
 }
 
 /* call before writing a single lane of an FPR */
-static inline void fpr_to_ps(struct _ppcemu_state *state, uint fr) {
+static __inline__ void fpr_to_ps(struct _ppcemu_state *state, uint fr) {
 	union {
 		float f;
 		u32 u;

@@ -38,7 +38,7 @@ bool ppcemu_idle_safe(const struct _ppcemu_state *state, u32 inst);
 /* whether an iteration left the state as it found it */
 bool ppcemu_idle_unchanged(const struct _ppcemu_state *state, const struct idle_loop *loop);
 
-static inline void ppcemu_idle_reject(struct idle_loop *loop, uint backoff) {
+static __inline__ void ppcemu_idle_reject(struct idle_loop *loop, uint backoff) {
 	loop->checking = false;
 	loop->backoff_pc = loop->end;
 	loop->backoff = backoff;

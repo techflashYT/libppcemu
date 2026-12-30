@@ -8,13 +8,13 @@
 #include "../state.h"
 #include "ppcemu/spr.h"
 
-static inline void set_xer_ca(struct _ppcemu_state *state, bool ca) {
+static __inline__ void set_xer_ca(struct _ppcemu_state *state, bool ca) {
 	u32 xer = state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_XER)];
 	xer = (xer & ~PPCEMU_XER_CA) | (ca ? PPCEMU_XER_CA : 0);
 	state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_XER)] = xer;
 }
 
-static inline void set_xer_ov(struct _ppcemu_state *state, uint ov) {
+static __inline__ void set_xer_ov(struct _ppcemu_state *state, uint ov) {
 	u32 xer = state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_XER)];
 	xer &= ~PPCEMU_XER_OV;
 	if (ov)
@@ -22,11 +22,11 @@ static inline void set_xer_ov(struct _ppcemu_state *state, uint ov) {
 	state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_XER)] = xer;
 }
 
-static inline u32 ppcemu_abs_s32_bits(u32 val) {
+static __inline__ u32 ppcemu_abs_s32_bits(u32 val) {
 	return val & 0x80000000u ? (~val + 1) : val;
 }
 
-static inline uint add_overflow(u32 a, u32 b, u32 r) {
+static __inline__ uint add_overflow(u32 a, u32 b, u32 r) {
 	return (~(a ^ b) & (a ^ r) & 0x80000000u) != 0;
 }
 

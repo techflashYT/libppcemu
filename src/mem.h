@@ -22,7 +22,7 @@ enum virt2phys_err {
 enum virt2phys_err ppcemu_virt2phys_slow(struct _ppcemu_state *state, u32 virt, u32 *phys, bool *cacheable, bool ifetch, bool write);
 
 /* fast path: translation on and a micro-TLB hit; everything else goes to the slow path */
-static inline enum virt2phys_err ppcemu_virt2phys(struct _ppcemu_state *state, u32 virt, u32 *phys, bool *cacheable, bool ifetch, bool write) {
+static __inline__ enum virt2phys_err ppcemu_virt2phys(struct _ppcemu_state *state, u32 virt, u32 *phys, bool *cacheable, bool ifetch, bool write) {
 	if (state->msr & (ifetch ? PPCEMU_MSR_IR : PPCEMU_MSR_DR)) {
 		if (tlb_lookup(ifetch ? &state->itlb : &state->dtlb, virt >> 12, (state->msr & PPCEMU_MSR_PR) != 0, write, virt, phys, cacheable))
 			return V2P_SUCCESS;
@@ -37,7 +37,7 @@ void ppcemu_set_isi_info(struct _ppcemu_state *state, enum virt2phys_err err);
 enum virt2phys_err _do_basic_store_nohook(struct _ppcemu_state *state, uint len, u32 ea, void *val);
 enum virt2phys_err _do_basic_load_nohook(struct _ppcemu_state *state, uint len, u32 ea, void *val);
 
-static inline enum virt2phys_err _do_basic_load(struct _ppcemu_state *state, uint len, u32 ea, void *val) {
+static __inline__ enum virt2phys_err _do_basic_load(struct _ppcemu_state *state, uint len, u32 ea, void *val) {
 	u32 phys;
 	bool cacheable;
 	struct cacheline *line;
@@ -66,7 +66,7 @@ static inline enum virt2phys_err _do_basic_load(struct _ppcemu_state *state, uin
 	return _do_basic_load_nohook(state, len, ea, val);
 }
 
-static inline enum virt2phys_err _do_basic_store(struct _ppcemu_state *state, uint len, u32 ea, void *val) {
+static __inline__ enum virt2phys_err _do_basic_store(struct _ppcemu_state *state, uint len, u32 ea, void *val) {
 	u32 phys;
 	bool cacheable;
 	struct cacheline *line;
@@ -101,12 +101,12 @@ static inline enum virt2phys_err _do_basic_store(struct _ppcemu_state *state, ui
 #define IFETCH_TAG_NONE 0xffffffffu
 
 /* the I$ contents changed */
-static inline void ppcemu_ifetch_invalidate_line(struct _ppcemu_state *state) {
+static __inline__ void ppcemu_ifetch_invalidate_line(struct _ppcemu_state *state) {
 	state->ifetch_tag = IFETCH_TAG_NONE;
 }
 
 /* address translation or cacheability may have changed */
-static inline void ppcemu_ifetch_invalidate(struct _ppcemu_state *state) {
+static __inline__ void ppcemu_ifetch_invalidate(struct _ppcemu_state *state) {
 	ppcemu_ifetch_invalidate_line(state);
 	state->ifetch_page_tag = IFETCH_TAG_NONE;
 }

@@ -250,7 +250,7 @@ static void __attribute__((noinline)) handle_events(struct _ppcemu_state *state)
 }
 
 /* after an instruction: count it, and see to whatever is due */
-static inline void retire(struct _ppcemu_state *state) {
+static __inline__ void retire(struct _ppcemu_state *state) {
 	if (unlikely(++state->instr_count >= atomic_load_explicit(&state->next_event, memory_order_relaxed)))
 		handle_events(state);
 }
@@ -284,7 +284,7 @@ void ppcemu_step(struct ppcemu_state *emu) {
 }
 
 /* keeps the cycle count of a single skip well clear of overflowing */
-#define MAX_SKIP (1ull << 40)
+#define MAX_SKIP ((u64)1 << 40)
 
 /*
  * Do the work of up to 'max' calls of step_low_power() at once, stopping after

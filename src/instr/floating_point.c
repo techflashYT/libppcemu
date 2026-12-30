@@ -62,6 +62,12 @@ static void set_double(struct _ppcemu_state *state, uint fr, double val) {
 		return x; \
 	} \
 
+#define ENFORCE_MSR_FP_VOID() \
+	if (!(state->msr & PPCEMU_MSR_FP)) { \
+		exception_fire(state, EXCEPTION_FP_UNAV); \
+		return; \
+	} \
+
 u32 do_lf_common(struct _ppcemu_state *state, uint frD, uint rA, i32 d, uint width) {
 	u32 b, ea;
 	union fp_val val;
@@ -135,18 +141,18 @@ u32 do_stf_common(struct _ppcemu_state *state, uint frS, uint rA, i32 d, uint wi
 			return 0;
 	}
 	else if (width == 8) {
-		if (state->fpr_is_ps[frS]) {
+		if (state->fpr_is_ps[frS])
 			val.doubleFloat = get_double(state, frS);
-			word = ppcemu_cpu_to_be32((u32)(val.u64 >> 32));
-		} else
-			word = ppcemu_cpu_to_be32((u32)(state->fpr[frS].u64 >> 32));
+		else
+			val.u64 = state->fpr[frS].u64;
+		word = ppcemu_cpu_to_be32((u32)(val.u64 >> 32));
 
 		/* stfd: high-order word first */
 		v2p_err = _do_basic_store(state, 4, ea, &word);
 		if (v2p_err != V2P_SUCCESS)
 			return 0;
 
-		word = ppcemu_cpu_to_be32((u32)(state->fpr_is_ps[frS] ? val.u64 : state->fpr[frS].u64));
+		word = ppcemu_cpu_to_be32((u32)val.u64);
 		v2p_err = _do_basic_store(state, 4, ea + 4, &word);
 		if (v2p_err != V2P_SUCCESS)
 			return 0;
@@ -163,13 +169,13 @@ u32 do_stf_common(struct _ppcemu_state *state, uint frS, uint rA, i32 d, uint wi
 }
 
 void do_fmr(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (paired_single_mode(state) && state->fpr_is_ps[frB]) {
 		/* in PS mode fmr copies ps0 and leaves the destination ps1 unchanged */
 		fpr_to_ps(state, frD);
-		state->fpr[frD].u64 = (state->fpr[frB].u64 & 0xffffffff00000000ull) |
-					 (state->fpr[frD].u64 & 0xffffffffull);
+		state->fpr[frD].u64 = (state->fpr[frB].u64 & ((u64)0xffffffffu << 32)) |
+					 (state->fpr[frD].u64 & (u64)0xffffffffu);
 		state->fpr_is_ps[frD] = true;
 	} else {
 		if (!state->fpr_is_ps[frB])
@@ -186,7 +192,7 @@ void do_mtfsf(struct _ppcemu_state *state, uint FM, uint frB, uint Rc) {
 	u32 mask;
 	uint i;
 
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (FM == 0xff) /* fast path for "set all" */
 		state->fpcsr = (u32)state->fpr[frB].u64;
@@ -210,7 +216,7 @@ void do_mtfsf(struct _ppcemu_state *state, uint FM, uint frB, uint Rc) {
 void do_mtfsfi(struct _ppcemu_state *state, uint crfD, uint IMM, uint Rc) {
 	uint shift = (7 - crfD) * 4;
 
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	state->fpcsr &= ~(0xfu << shift);
 	state->fpcsr |= (IMM & 0xf) << shift;
@@ -222,7 +228,7 @@ void do_mtfsfi(struct _ppcemu_state *state, uint crfD, uint IMM, uint Rc) {
 void do_mtfsbN(struct _ppcemu_state *state, uint crbD, uint set, uint Rc) {
 	u32 mask;
 
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	mask = 1u << (31 - crbD);
 	if (set)
@@ -238,13 +244,13 @@ void do_fctiwz(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 	i32 asi32;
 	double rounded;
 
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	rounded = trunc(get_double(state, frB));
 	asi32 = (i32)rounded;
 
 	fpr_save_ps1(state, frD);
-	state->fpr[frD].u64 = (state->fpr[frD].u64 & 0xffffffff00000000ull) | (u32)asi32;
+	state->fpr[frD].u64 = (state->fpr[frD].u64 & ((u64)0xffffffffu << 32)) | (u32)asi32;
 	/* TODO: Update CR1 if Rc */
 	(void)Rc;
 }
@@ -252,7 +258,7 @@ void do_fctiwz(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 void do_frsp(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 	float rounded;
 
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	/* TODO: should check mode via FPSCR[RN] */
 	rounded = (float)get_double(state, frB);
@@ -274,7 +280,7 @@ void do_frsp(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 
 void do_fmul_common(struct _ppcemu_state *state, uint frD, uint frA, uint frC, uint Rc, uint width) {
 	float result;
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (width == 8)
 		set_double(state, frD, get_double(state, frA) * get_double(state, frC));
@@ -292,7 +298,7 @@ void do_fmul_common(struct _ppcemu_state *state, uint frD, uint frA, uint frC, u
 }
 
 void do_fadd_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, uint Rc, uint width) {
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (width == 8)
 		set_double(state, frD, get_double(state, frA) + get_double(state, frB));
@@ -311,7 +317,7 @@ void do_fadd_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, u
 
 void do_fmadd_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, uint frC, uint Rc, uint width) {
 	float result;
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (width == 8)
 		set_double(state, frD, (get_double(state, frA) * get_double(state, frC)) + get_double(state, frB));
@@ -330,7 +336,7 @@ void do_fmadd_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, 
 
 void do_fmsub_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, uint frC, uint Rc, uint width) {
 	float result;
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (width == 8)
 		set_double(state, frD, (get_double(state, frA) * get_double(state, frC)) - get_double(state, frB));
@@ -348,7 +354,7 @@ void do_fmsub_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, 
 }
 
 void do_fdiv_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, uint Rc, uint width) {
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (width == 8)
 		set_double(state, frD, get_double(state, frA) / get_double(state, frB));
@@ -367,7 +373,7 @@ void do_fdiv_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, u
 
 void do_fsub_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, uint Rc, uint width) {
 	float result;
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (width == 8)
 		set_double(state, frD, get_double(state, frA) - get_double(state, frB));
@@ -393,7 +399,7 @@ static bool is_snan(const struct _ppcemu_state *state, uint fr) {
 		return IS_SNAN(ps0);
 	}
 
-	return isnan(state->fpr[fr].dblPrec) && !(state->fpr[fr].u64 & (1ull << 51));
+	return isnan(state->fpr[fr].dblPrec) && !(state->fpr[fr].u64 & ((u64)1 << 51));
 }
 
 static u8 do_fcmp_common(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
@@ -419,7 +425,7 @@ static u8 do_fcmp_common(struct _ppcemu_state *state, uint crfD, uint frA, uint 
 }
 
 void do_fcmpu(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (do_fcmp_common(state, crfD, frA, frB) != 1)
 		return;
@@ -429,7 +435,7 @@ void do_fcmpu(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
 }
 
 void do_fcmpo(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (do_fcmp_common(state, crfD, frA, frB) != 1)
 		return;
@@ -444,11 +450,11 @@ void do_fcmpo(struct _ppcemu_state *state, uint crfD, uint frA, uint frB) {
 }
 
 void do_fneg(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (!state->fpr_is_ps[frB])
 		fpr_save_ps1(state, frD);
-	state->fpr[frD].u64 = state->fpr[frB].u64 ^ (1ull << 63);
+	state->fpr[frD].u64 = state->fpr[frB].u64 ^ ((u64)1 << 63);
 	state->fpr_is_ps[frD] = state->fpr_is_ps[frB];
 
 	/* TODO: Update CR1 if Rc */
@@ -456,11 +462,11 @@ void do_fneg(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 }
 
 void do_fabs(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (!state->fpr_is_ps[frB])
 		fpr_save_ps1(state, frD);
-	state->fpr[frD].u64 = state->fpr[frB].u64 & ~(1ull << 63);
+	state->fpr[frD].u64 = state->fpr[frB].u64 & ~((u64)1 << 63);
 	state->fpr_is_ps[frD] = state->fpr_is_ps[frB];
 
 	/* TODO: Update CR1 if Rc */
@@ -468,7 +474,7 @@ void do_fabs(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 }
 
 void do_frsqrte(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	set_double(state, frD, 1.0 / sqrt(get_double(state, frB)));
 
@@ -479,7 +485,7 @@ void do_frsqrte(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 void do_fnmsub_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, uint frC, uint Rc, uint width) {
 	double res;
 
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (width == 8) {
 		res = -((get_double(state, frA) * get_double(state, frC)) - get_double(state, frB));
@@ -501,7 +507,7 @@ void do_fnmsub_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB,
 void do_fnmadd_common(struct _ppcemu_state *state, uint frD, uint frA, uint frB, uint frC, uint Rc, uint width) {
 	double res;
 
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (width == 8) {
 		res = -((get_double(state, frA) * get_double(state, frC)) + get_double(state, frB));
@@ -524,7 +530,7 @@ void do_fres(struct _ppcemu_state *state, uint frD, uint frB, uint Rc) {
 	float d0, b0;
 	double d, b;
 
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	if (paired_single_mode(state)) {
 		b0 = get_ps0(state, frB);
@@ -559,10 +565,10 @@ void do_fsel(struct _ppcemu_state *state, uint frD, uint frA, uint frB, uint frC
 }
 
 void do_mffs(struct _ppcemu_state *state, uint frD, uint Rc) {
-	ENFORCE_MSR_FP();
+	ENFORCE_MSR_FP_VOID();
 
 	fpr_save_ps1(state, frD);
-	state->fpr[frD].u64 = (state->fpr[frD].u64 & 0xffffffff00000000ull) | state->fpcsr;
+	state->fpr[frD].u64 = (state->fpr[frD].u64 & ((u64)0xffffffffu << 32)) | state->fpcsr;
 
 	/* TODO: Update CR1 if Rc */
 	(void)Rc;

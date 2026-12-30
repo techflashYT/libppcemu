@@ -27,7 +27,7 @@ struct micro_tlb {
 	struct micro_tlb_entry ways[MICRO_TLB_ENTRIES];
 };
 
-static inline bool tlb_lookup(const struct micro_tlb *tlb, u32 vpn, bool pr, bool write, u32 virt, u32 *phys, bool *cacheable) {
+static __inline__ bool tlb_lookup(const struct micro_tlb *tlb, u32 vpn, bool pr, bool write, u32 virt, u32 *phys, bool *cacheable) {
 	const struct micro_tlb_entry *e = &tlb->ways[vpn & (MICRO_TLB_ENTRIES - 1)];
 
 	if (e->key != TLB_KEY(vpn, pr))
