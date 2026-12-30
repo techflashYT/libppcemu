@@ -23,22 +23,10 @@ static u32 rotl32(u32 x, uint rot) {
 }
 
 static u32 mb_me_mask(uint MB, uint ME) {
-	uint b;
-	u32 m = 0;
+	/* bits MB through ME, or if that wraps around, everything but the gap */
+	u32 m = (0xffffffffu >> MB) ^ (0x7fffffffu >> ME);
 
-	/* horrid mask generation */
-	if (MB <= ME) {
-		for (b = MB; b <= ME; b++)
-			m |= 1u << (31 - b);
-	} else { /* wraparound */
-		for (b = 0; b <= ME; b++)
-			m |= 1u << (31 - b);
-
-		for (b = MB; b <= 31; b++)
-			m |= 1u << (31 - b);
-	}
-
-	return m;
+	return MB <= ME ? m : ~m;
 }
 
 void xori_common(struct _ppcemu_state *state, uint rS, uint rA, u32 uimm) {
