@@ -162,7 +162,7 @@ static void schedule_next_event(struct _ppcemu_state *state) {
 	if (state->msr & PPCEMU_MSR_POW)
 		next = state->instr_count + 1;
 
-	atomic_store_explicit(&state->next_event, next, memory_order_seq_cst);
+	ppcemu_set_next_event(state, next);
 
 	/*
 	 * This must come after the store: ppcemu_external_interrupt() sets the
@@ -251,7 +251,7 @@ static void __attribute__((noinline)) handle_events(struct _ppcemu_state *state)
 
 /* after an instruction: count it, and see to whatever is due */
 static __inline__ void retire(struct _ppcemu_state *state) {
-	if (unlikely(++state->instr_count >= atomic_load_explicit(&state->next_event, memory_order_relaxed)))
+	if (unlikely(++state->instr_count >= ppcemu_next_event(state)))
 		handle_events(state);
 }
 
@@ -336,7 +336,7 @@ static u64 skip_low_power(struct _ppcemu_state *state, u64 max, bool unlimited, 
 static u64 skip_idle_loop(struct _ppcemu_state *state, uint len, u64 max) {
 	u64 next, room;
 
-	next = atomic_load_explicit(&state->next_event, memory_order_relaxed);
+	next = ppcemu_next_event(state);
 	if (next <= state->instr_count + 1)
 		return 0;
 

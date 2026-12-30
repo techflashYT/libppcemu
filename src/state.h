@@ -16,6 +16,14 @@
 #include "types.h"
 #include "spr.h"
 
+/*
+ * 32-bit hosts pay heavily for atomic 64-bit accesses, while 64-bit ones are
+ * faster with a single value to check after each instruction.
+ */
+#if UINTPTR_MAX == 0xffffffffu && !defined(__x86_64__) /* x32 has cheap ones */
+#define SPLIT_NEXT_EVENT
+#endif
+
 struct _ppcemu_state {
 	/* emulator state */
 	bool ready;
@@ -33,7 +41,16 @@ struct _ppcemu_state {
 	 * executing instructions.  Also written by ppcemu_external_interrupt(),
 	 * which may be called from another thread.
 	 */
+#ifdef SPLIT_NEXT_EVENT
+	/*
+	 * An atomic 64-bit load is slow on these hosts, so only this thread touches
+	 * next_event, and other threads set 'kicked' instead.
+	 */
+	u64 next_event;
+	atomic_bool kicked;
+#else
 	atomic_uint_fast64_t next_event;
+#endif
 	/* TB, DEC and PMC1 are only current as of this instr_count, see ppcemu_time_sync() */
 	u64 synced_count;
 	u64 tb;
@@ -101,7 +118,30 @@ u32 ppcemu_time_peek_pmc1(const struct _ppcemu_state *state);
 
 /* have the current (or next) step re-evaluate interrupts, power state and timers */
 static __inline__ void ppcemu_kick(struct _ppcemu_state *state) {
+#ifdef SPLIT_NEXT_EVENT
+	atomic_store_explicit(&state->kicked, true, memory_order_seq_cst);
+#else
 	atomic_store_explicit(&state->next_event, 0, memory_order_seq_cst);
+#endif
+}
+
+/* replaces any earlier kick, so whatever could have sent one must be checked after this */
+static __inline__ void ppcemu_set_next_event(struct _ppcemu_state *state, u64 next) {
+#ifdef SPLIT_NEXT_EVENT
+	state->next_event = next;
+	atomic_store_explicit(&state->kicked, false, memory_order_seq_cst);
+#else
+	atomic_store_explicit(&state->next_event, next, memory_order_seq_cst);
+#endif
+}
+
+/* the instr_count to act at, 0 after a kick */
+static __inline__ u64 ppcemu_next_event(struct _ppcemu_state *state) {
+#ifdef SPLIT_NEXT_EVENT
+	return atomic_load_explicit(&state->kicked, memory_order_relaxed) ? 0 : state->next_event;
+#else
+	return atomic_load_explicit(&state->next_event, memory_order_relaxed);
+#endif
 }
 
 #endif /* _LIBPPCEMU_INTERNAL_STATE_H */
