@@ -10,8 +10,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ppcemu/endian.h>
 #include <ppcemu/snoop.h>
 #include "cache.h"
+#include "decode.h"
 #include "log.h"
 #include "mem.h"
 #include "types.h"
@@ -71,6 +73,15 @@ static int cache_init(struct cache *c, uint cache_size, bool is_data_cache) {
 		return -1;
 	memset(lines, 0, line_count * sizeof(struct cacheline));
 
+	/* no need to clear, filling a line initializes its block */
+	if (!is_data_cache) {
+		c->decoded = malloc(line_count * CACHE_LINE_WORDS * sizeof(struct decoded_insn));
+		if (!c->decoded) {
+			free(lines);
+			return -1;
+		}
+	}
+
 	c->lines = lines;
 	c->line_count = line_count;
 	c->is_data_cache = is_data_cache;
@@ -80,7 +91,9 @@ static int cache_init(struct cache *c, uint cache_size, bool is_data_cache) {
 static void cache_destroy(struct cache *c) {
 	if (!c) return;
 	free(c->lines);
+	free(c->decoded);
 	c->lines = NULL;
+	c->decoded = NULL;
 	c->line_count = 0;
 	c->is_data_cache = 0;
 }
@@ -142,6 +155,8 @@ static struct cacheline *cache_get_line(struct cache *c, u64 line_base) {
 /* I$ operations */
 struct cacheline *ppcemu_icache_fill(struct cache *icache, u32 addr) {
 	struct cacheline *line;
+	struct decoded_insn *block;
+	uint i;
 
 	assume(icache);
 	assume(!icache->is_data_cache);
@@ -151,6 +166,14 @@ struct cacheline *ppcemu_icache_fill(struct cache *icache, u32 addr) {
 
 	line = cache_get_line(icache, cache_line_base(addr));
 	assume(line); /* I$ lines are never locked */
+
+	/* the only place where I$ data changes, so also the only one to drop decoded instructions */
+	block = ppcemu_icache_block(icache, line);
+	for (i = 0; i < CACHE_LINE_WORDS; i++) {
+		block[i].handler = ppcemu_decode_cached;
+		block[i].inst = ppcemu_be32_to_cpu(((u32 *)line->data)[i]);
+	}
+
 	return line;
 }
 

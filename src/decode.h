@@ -7,6 +7,7 @@
 #ifndef _LIBPPCEMU_INTERNAL_DECODE_H
 #define _LIBPPCEMU_INTERNAL_DECODE_H
 
+#include "cache.h"
 #include "exception.h"
 #include "state.h"
 #include "types.h"
@@ -129,6 +130,10 @@
 #define REQ_RC() if (!INST_XFX_Rc(inst)) { exception_fire(state, EXCEPTION_PROGRAM); return; }
 #define NO_RC()  if (INST_XFX_Rc(inst))  { exception_fire(state, EXCEPTION_PROGRAM); return; }
 
-void _ppcemu_decode_exec(struct _ppcemu_state *state, u32 inst);
+/* the handler for an instruction word, without running it */
+ppcemu_insn_handler ppcemu_decode(u32 inst);
+/* handler of a not yet decoded I$ word: decodes it in place, then runs it */
+void ppcemu_decode_cached(struct _ppcemu_state *state, u32 inst);
+void _ppcemu_exec(struct _ppcemu_state *state, ppcemu_insn_handler handler, u32 inst);
 
 #endif /* _LIBPPCEMU_INTERNAL_DECODE_H */

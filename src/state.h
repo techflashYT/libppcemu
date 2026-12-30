@@ -48,17 +48,19 @@ struct _ppcemu_state {
 	bool sync_rt;
 	bool dec_exception_pending;
 	atomic_bool external_interrupt_pending;
+	/* see ppcemu_stop() */
+	atomic_bool stop_requested;
 	enum ppcemu_cache_mode cache_mode;
 	enum ppcemu_power_state power_state;
 	uint idle_steps;
 
 	/*
-	 * ifetch shortcuts: the I$ line of the 32B block, and the translation of
+	 * ifetch shortcuts: the decoded I$ line of the 32B block, and the translation of
 	 * the (cacheable) page, fetched from last.  The tags are the virtual base
 	 * address plus IFETCH_KEY() in the low bits.
 	 */
 	u32 ifetch_tag;
-	struct cacheline *ifetch_line;
+	struct decoded_insn *ifetch_block;
 	u32 ifetch_page_tag;
 	u32 ifetch_page_phys;
 

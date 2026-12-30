@@ -11,6 +11,16 @@
 
 #define CACHE_LINE_SIZE 32u
 #define CACHE_LINE_MASK (CACHE_LINE_SIZE - 1u)
+#define CACHE_LINE_WORDS (CACHE_LINE_SIZE / 4u)
+
+struct _ppcemu_state;
+typedef void (*ppcemu_insn_handler)(struct _ppcemu_state *state, u32 inst);
+
+/* one I$ word, ready to dispatch */
+struct decoded_insn {
+	ppcemu_insn_handler handler;
+	u32 inst; /* host endian */
+};
 
 struct cacheline {
 	u32 tag; /* full aligned line base address */
@@ -24,6 +34,7 @@ struct cacheline {
 struct cache {
 	struct _ppcemu_state *ppcemu_state; /* pointer back to top-level state */
 	struct cacheline *lines;
+	struct decoded_insn *decoded; /* only for I$: CACHE_LINE_WORDS per line */
 	uint line_count;   /* must be power of two */
 	int is_data_cache;
 };
@@ -31,6 +42,11 @@ struct cache {
 /* the slot an address would occupy, without checking or filling it */
 static inline struct cacheline *ppcemu_icache_line(struct cache *c, u32 addr) {
 	return &c->lines[(addr >> 5) & (c->line_count - 1)];
+}
+
+/* the decoded instructions belonging to an I$ line */
+static inline struct decoded_insn *ppcemu_icache_block(struct cache *c, const struct cacheline *line) {
+	return &c->decoded[(line - c->lines) * CACHE_LINE_WORDS];
 }
 
 extern int ppcemu_cache_init(struct _ppcemu_state *state, uint icache_size, uint dcache_size);

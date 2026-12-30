@@ -238,6 +238,66 @@ static void _do_fsel(struct _ppcemu_state *state, u32 inst) { do_fsel(state, INS
 static void _do_fres(struct _ppcemu_state *state, u32 inst) { if (INST_A_frA(inst) || INST_A_frC(inst)) { exception_fire(state, EXCEPTION_PROGRAM); }; do_fres(state, INST_A_frD(inst), INST_A_frB(inst), INST_A_Rc(inst)); }
 static void _do_mffs(struct _ppcemu_state *state, u32 inst) { if (INST_XO_rA(inst) || INST_XO_rB(inst)) { exception_fire(state, EXCEPTION_PROGRAM); }; do_mffs(state, INST_XO_frD(inst), INST_XO_Rc(inst)); }
 
+/* primary opcode wrappers */
+static void _do_twi(struct _ppcemu_state *state, u32 inst) { do_twi(state, INST_D_TO(inst), INST_D_rA(inst), INST_D_SIMM(inst)); }
+static void _do_mulli(struct _ppcemu_state *state, u32 inst) { do_mulli(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst)); }
+static void _do_subfic(struct _ppcemu_state *state, u32 inst) { do_subfic(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst)); }
+static void _do_cmpli(struct _ppcemu_state *state, u32 inst) { uint rD = INST_D_rD(inst); if (rD & 3) { /* forced-zero bit or L bit */ exception_fire(state, EXCEPTION_PROGRAM); return; }; do_cmpli(state, rD >> 2, INST_D_rA(inst), INST_D_UIMM(inst)); }
+static void _do_cmpi(struct _ppcemu_state *state, u32 inst) { uint rD = INST_D_rD(inst); if (rD & 3) { /* forced-zero bit or L bit */ exception_fire(state, EXCEPTION_PROGRAM); return; }; do_cmpi(state, rD >> 2, INST_D_rA(inst), INST_D_SIMM(inst)); }
+static void _do_addic(struct _ppcemu_state *state, u32 inst) { do_addic(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst), 0); }
+static void _do_addic_rc(struct _ppcemu_state *state, u32 inst) { do_addic(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst), 1); }
+static void _do_addi(struct _ppcemu_state *state, u32 inst) { do_addi(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst)); }
+static void _do_addis(struct _ppcemu_state *state, u32 inst) { do_addis(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst)); }
+static void _do_bc(struct _ppcemu_state *state, u32 inst) { do_bc(state, INST_D_BO(inst), INST_D_BI(inst), INST_D_BD(inst), INST_D_AA(inst), INST_D_LK(inst)); }
+static void _do_sc(struct _ppcemu_state *state, u32 inst) {
+	u32 oldpc;
+	if (inst & 0x3fffffd || !(inst & 0x2))
+		exception_fire(state, EXCEPTION_PROGRAM);
+	else {
+		oldpc = state->pc;
+		exception_fire(state, EXCEPTION_SYSCALL);
+		state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_SRR0)] = oldpc + 4;
+	}
+}
+static void _do_branch(struct _ppcemu_state *state, u32 inst) { do_branch(state, INST_I_LI(inst), INST_I_AA(inst), INST_I_LK(inst)); }
+static void _do_rlwimi(struct _ppcemu_state *state, u32 inst) { do_rlwimi(state, INST_M_rS(inst), INST_M_rA(inst), INST_M_SH(inst), INST_M_MB(inst), INST_M_ME(inst), INST_M_Rc(inst)); }
+static void _do_rlwinm(struct _ppcemu_state *state, u32 inst) { do_rlwinm(state, INST_M_rS(inst), INST_M_rA(inst), INST_M_SH(inst), INST_M_MB(inst), INST_M_ME(inst), INST_M_Rc(inst)); }
+static void _do_rlwnm(struct _ppcemu_state *state, u32 inst) { do_rlwnm(state, INST_M_rS(inst), INST_M_rA(inst), INST_M_rB(inst), INST_M_MB(inst), INST_M_ME(inst), INST_M_Rc(inst)); }
+static void _do_ori(struct _ppcemu_state *state, u32 inst) { do_ori(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst)); }
+static void _do_oris(struct _ppcemu_state *state, u32 inst) { do_oris(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst)); }
+static void _do_xori(struct _ppcemu_state *state, u32 inst) { do_xori(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst)); }
+static void _do_xoris(struct _ppcemu_state *state, u32 inst) { do_xori(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst) << 16); }
+static void _do_andi(struct _ppcemu_state *state, u32 inst) { do_andi(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst)); }
+static void _do_andis(struct _ppcemu_state *state, u32 inst) { do_andis(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst)); }
+static void _do_lwz(struct _ppcemu_state *state, u32 inst) { do_basic_load(state, 4, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst), NULL); }
+static void _do_lwzu(struct _ppcemu_state *state, u32 inst) { do_basic_load_update(state, 4, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_lbz(struct _ppcemu_state *state, u32 inst) { do_basic_load(state, 1, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst), NULL); }
+static void _do_lbzu(struct _ppcemu_state *state, u32 inst) { do_basic_load_update(state, 1, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_stw(struct _ppcemu_state *state, u32 inst) { do_basic_store(state, 4, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst), NULL); }
+static void _do_stwu(struct _ppcemu_state *state, u32 inst) { do_basic_store_update(state, 4, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_stb(struct _ppcemu_state *state, u32 inst) { do_basic_store(state, 1, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst), NULL); }
+static void _do_stbu(struct _ppcemu_state *state, u32 inst) { do_basic_store_update(state, 1, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_lhz(struct _ppcemu_state *state, u32 inst) { do_basic_load(state, 2, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst), NULL); }
+static void _do_lhzu(struct _ppcemu_state *state, u32 inst) { do_basic_load_update(state, 2, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_lha(struct _ppcemu_state *state, u32 inst) { do_basic_load_signext(state, 2, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_lhau(struct _ppcemu_state *state, u32 inst) { do_basic_load_signext_update(state, 2, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_sth(struct _ppcemu_state *state, u32 inst) { do_basic_store(state, 2, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst), NULL); }
+static void _do_sthu(struct _ppcemu_state *state, u32 inst) { do_basic_store_update(state, 2, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_lmw(struct _ppcemu_state *state, u32 inst) { do_lmw(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_stmw(struct _ppcemu_state *state, u32 inst) { do_stmw(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_lfs(struct _ppcemu_state *state, u32 inst) { do_lfs(state, INST_D_frD(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_lfsu(struct _ppcemu_state *state, u32 inst) { uint rA = INST_D_rA(inst); state->gpr[rA] = do_lfs(state, INST_D_frD(inst), rA, INST_D_D(inst)); }
+static void _do_lfd(struct _ppcemu_state *state, u32 inst) { do_lfd(state, INST_D_frD(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_lfdu(struct _ppcemu_state *state, u32 inst) { uint rA = INST_D_rA(inst); state->gpr[rA] = do_lfd(state, INST_D_frD(inst), rA, INST_D_D(inst)); }
+static void _do_stfs(struct _ppcemu_state *state, u32 inst) { do_stfs(state, INST_D_frS(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_stfsu(struct _ppcemu_state *state, u32 inst) { uint rA = INST_D_rA(inst); if (!rA) { exception_fire(state, EXCEPTION_PROGRAM); return; }; state->gpr[rA] = do_stfs(state, INST_D_frS(inst), rA, INST_D_D(inst)); }
+static void _do_stfd(struct _ppcemu_state *state, u32 inst) { do_stfd(state, INST_D_frS(inst), INST_D_rA(inst), INST_D_D(inst)); }
+static void _do_stfdu(struct _ppcemu_state *state, u32 inst) { uint rA = INST_D_rA(inst); if (!rA) { exception_fire(state, EXCEPTION_PROGRAM); return; }; state->gpr[rA] = do_stfd(state, INST_D_frS(inst), rA, INST_D_D(inst)); }
+static void _do_psq_l(struct _ppcemu_state *state, u32 inst) { do_psq_l(state, INST_PS_frD(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), false); }
+static void _do_psq_lu(struct _ppcemu_state *state, u32 inst) { do_psq_l(state, INST_PS_frD(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), true); }
+static void _do_psq_st(struct _ppcemu_state *state, u32 inst) { do_psq_st(state, INST_PS_frS(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), false); }
+static void _do_psq_stu(struct _ppcemu_state *state, u32 inst) { do_psq_st(state, INST_PS_frS(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), true); }
+
 static void (*opc63_handlers[1024])(struct _ppcemu_state *state, u32 inst) = {
 	/* 0  */   _do_fcmpu,  do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal, do_illegal,  do_illegal, _do_frsp,   do_illegal, do_illegal, _do_fctiwz,
 	/* 16 */   do_illegal, do_illegal, _do_fdiv,   do_illegal, _do_fsub,   _do_fadd,   do_illegal, _do_fsel,   do_illegal, _do_fmul,   _do_frsqrte, do_illegal, _do_fmsub,  _do_fmadd,  _do_fnmsub, _do_fnmadd,
@@ -512,268 +572,79 @@ static void (*opc4_handlers[1024])(struct _ppcemu_state *state, u32 inst) = {
 }  ;
 
 
-void _ppcemu_decode_exec(struct _ppcemu_state *state, u32 inst) {
-	uint rD, rA, crfD, oldpc;
+ppcemu_insn_handler ppcemu_decode(u32 inst) {
+	decode_debug("decoding 0x%08x, top-level opcode: %d\r\n", inst, INST_OPCD(inst));
+	switch (INST_OPCD(inst)) {
+	case 3: return _do_twi; /* twi */
+	case 4: return opc4_handlers[INST_XL_XO(inst)]; /* X form instruction */
+	case 7: return _do_mulli; /* mulli */
+	case 8: return _do_subfic; /* subfic */
+	case 10: return _do_cmpli; /* cmpli */
+	case 11: return _do_cmpi; /* cmpi */
+	case 12: return _do_addic; /* addic */
+	case 13: return _do_addic_rc; /* addic. */
+	case 14: return _do_addi; /* addi */
+	case 15: return _do_addis; /* addis */
+	case 16: return _do_bc; /* bc */
+	case 17: return _do_sc; /* sc */
+	case 18: return _do_branch; /* branch */
+	case 19: return opc19_handlers[INST_XL_XO(inst)]; /* X form instructions */
+	case 20: return _do_rlwimi; /* rlwimi */
+	case 21: return _do_rlwinm; /* rlwinm */
+	case 23: return _do_rlwnm; /* rlwnm */
+	case 24: return _do_ori; /* ori */
+	case 25: return _do_oris; /* oris */
+	case 26: return _do_xori; /* xori */
+	case 27: return _do_xoris; /* xoris */
+	case 28: return _do_andi; /* andi. */
+	case 29: return _do_andis; /* andis. */
+	case 31: return opc31_handlers[INST_XFX_XO(inst)]; /* X form instructions */
+	case 32: return _do_lwz; /* lwz */
+	case 33: return _do_lwzu; /* lwzu */
+	case 34: return _do_lbz; /* lbz */
+	case 35: return _do_lbzu; /* lbzu */
+	case 36: return _do_stw; /* stw */
+	case 37: return _do_stwu; /* stwu */
+	case 38: return _do_stb; /* stb */
+	case 39: return _do_stbu; /* stbu */
+	case 40: return _do_lhz; /* lhz */
+	case 41: return _do_lhzu; /* lhzu */
+	case 42: return _do_lha; /* lha */
+	case 43: return _do_lhau; /* lhau */
+	case 44: return _do_sth; /* sth */
+	case 45: return _do_sthu; /* sthu */
+	case 46: return _do_lmw; /* lmw */
+	case 47: return _do_stmw; /* stmw */
+	case 48: return _do_lfs; /* lfs */
+	case 49: return _do_lfsu; /* lfsu */
+	case 50: return _do_lfd; /* lfd */
+	case 51: return _do_lfdu; /* lfdu */
+	case 52: return _do_stfs; /* stfs */
+	case 53: return _do_stfsu; /* stfsu */
+	case 54: return _do_stfd; /* stfd */
+	case 55: return _do_stfdu; /* stfdu */
+	case 56: return _do_psq_l; /* psq_l */
+	case 57: return _do_psq_lu; /* psq_lu */
+	case 59: return opc59_handlers[INST_A_XO(inst)]; /* A form instructions */
+	case 60: return _do_psq_st; /* psq_st */
+	case 61: return _do_psq_stu; /* psq_stu */
+	case 63: return opc63_handlers[INST_XL_XO(inst)]; /* A and X form instructions */
+	default: return do_illegal;
+	}
+}
+
+void ppcemu_decode_cached(struct _ppcemu_state *state, u32 inst) {
+	struct decoded_insn *insn = &state->ifetch_block[(state->pc & CACHE_LINE_MASK) >> 2];
+
+	insn->handler = ppcemu_decode(inst);
+	insn->handler(state, inst);
+}
+
+void _ppcemu_exec(struct _ppcemu_state *state, ppcemu_insn_handler handler, u32 inst) {
 	state->branched = false;
 
-	verbose("top-level opcode: %d\r\n", INST_OPCD(inst));
-	switch (INST_OPCD(inst)) {
-	case 3: { /* twi */
-		do_twi(state, INST_D_TO(inst), INST_D_rA(inst), INST_D_SIMM(inst));
-		break;
-	}
-	case 4: { /* X form instruction */
-		verbose("XO opcode: %d\r\n", INST_XL_XO(inst));
-		opc4_handlers[INST_XL_XO(inst)](state, inst);
-		break;
-	}
-	case 7: { /* mulli */
-		do_mulli(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst));
-		break;
-	}
-	case 8: { /* subfic */
-		do_subfic(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst));
-		break;
-	}
-	case 10: { /* cmpli */
-		rD = INST_D_rD(inst);
-		crfD = rD >> 2;
-		if (rD & 3) { /* forced-zero bit or L bit */
-			exception_fire(state, EXCEPTION_PROGRAM);
-			return;
-		}
-		do_cmpli(state, crfD, INST_D_rA(inst), INST_D_UIMM(inst));
-		break;
-	}
-	case 11: { /* cmpi */
-		rD = INST_D_rD(inst);
-		crfD = rD >> 2;
-		if (rD & 3) { /* forced-zero bit or L bit */
-			exception_fire(state, EXCEPTION_PROGRAM);
-			return;
-		}
-		do_cmpi(state, crfD, INST_D_rA(inst), INST_D_SIMM(inst));
-		break;
-	}
-	case 12: { /* addic */
-		do_addic(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst), 0);
-		break;
-	}
-	case 13: { /* addic. */
-		do_addic(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst), 1);
-		break;
-	}
-	case 14: { /* addi */
-		do_addi(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst));
-		break;
-	}
-	case 15: { /* addis */
-		do_addis(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_SIMM(inst));
-		break;
-	}
-	case 16: { /* bc */
-		do_bc(state, INST_D_BO(inst), INST_D_BI(inst), INST_D_BD(inst), INST_D_AA(inst), INST_D_LK(inst));
-		break;
-	}
-	case 17: { /* sc */
-		if (inst & 0x3fffffd || !(inst & 0x2))
-			exception_fire(state, EXCEPTION_PROGRAM);
-		else {
-			oldpc = state->pc;
-			exception_fire(state, EXCEPTION_SYSCALL);
-			state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_SRR0)] = oldpc + 4;
-		}
-		break;
-	}
-	case 18: { /* branch */
-		do_branch(state, INST_I_LI(inst), INST_I_AA(inst), INST_I_LK(inst));
-		break;
-	}
-	case 19: { /* X form instructions */
-		verbose("XO opcode: %d\r\n", INST_XL_XO(inst));
-		opc19_handlers[INST_XL_XO(inst)](state, inst);
-		break;
-	}
-	case 20: { /* rlwimi */
-		do_rlwimi(state, INST_M_rS(inst), INST_M_rA(inst), INST_M_SH(inst), INST_M_MB(inst), INST_M_ME(inst), INST_M_Rc(inst));
-		break;
-	}
-	case 21: { /* rlwinm */
-		do_rlwinm(state, INST_M_rS(inst), INST_M_rA(inst), INST_M_SH(inst), INST_M_MB(inst), INST_M_ME(inst), INST_M_Rc(inst));
-		break;
-	}
-	case 23: { /* rlwnm */
-		do_rlwnm(state, INST_M_rS(inst), INST_M_rA(inst), INST_M_rB(inst), INST_M_MB(inst), INST_M_ME(inst), INST_M_Rc(inst));
-		break;
-	}
-	case 24: { /* ori */
-		do_ori(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst));
-		break;
-	}
-	case 25: { /* oris */
-		do_oris(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst));
-		break;
-	}
-	case 26: { /* xori */
-		do_xori(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst));
-		break;
-	}
-	case 27: { /* xoris */
-		do_xori(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst) << 16);
-		break;
-	}
-	case 28: { /* andi. */
-		do_andi(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst));
-		break;
-	}
-	case 29: { /* andis. */
-		do_andis(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_UIMM(inst));
-		break;
-	}
-	case 31: { /* X form instructions */
-		verbose("plausible XO opcode: %d\r\n", INST_XFX_XO(inst));
-		opc31_handlers[INST_XFX_XO(inst)](state, inst);
-		break;
-	}
-	case 32: { /* lwz */
-		do_basic_load(state, 4, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst), NULL);
-		break;
-	}
-	case 33: { /* lwzu */
-		do_basic_load_update(state, 4, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 34: { /* lbz */
-		do_basic_load(state, 1, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst), NULL);
-		break;
-	}
-	case 35: { /* lbzu */
-		do_basic_load_update(state, 1, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 36: { /* stw */
-		do_basic_store(state, 4, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst), NULL);
-		break;
-	}
-	case 37: { /* stwu */
-		do_basic_store_update(state, 4, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 38: { /* stb */
-		do_basic_store(state, 1, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst), NULL);
-		break;
-	}
-	case 39: { /* stbu */
-		do_basic_store_update(state, 1, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 40: { /* lhz */
-		do_basic_load(state, 2, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst), NULL);
-		break;
-	}
-	case 41: { /* lhzu */
-		do_basic_load_update(state, 2, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 42: { /* lha */
-		do_basic_load_signext(state, 2, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 43: { /* lhau */
-		do_basic_load_signext_update(state, 2, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 44: { /* sth */
-		do_basic_store(state, 2, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst), NULL);
-		break;
-	}
-	case 45: { /* sthu */
-		do_basic_store_update(state, 2, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 46: { /* lmw */
-		do_lmw(state, INST_D_rD(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 47: { /* stmw */
-		do_stmw(state, INST_D_rS(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 48: { /* lfs */
-		do_lfs(state, INST_D_frD(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 49: { /* lfsu */
-		rA = INST_D_rA(inst);
-		state->gpr[rA] = do_lfs(state, INST_D_frD(inst), rA, INST_D_D(inst));
-		break;
-	}
-	case 50: { /* lfd */
-		do_lfd(state, INST_D_frD(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 51: { /* lfdu */
-		rA = INST_D_rA(inst);
-		state->gpr[rA] = do_lfd(state, INST_D_frD(inst), rA, INST_D_D(inst));
-		break;
-	}
-	case 52: { /* stfs */
-		do_stfs(state, INST_D_frS(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 53: { /* stfsu */
-		rA = INST_D_rA(inst);
-		if (!rA) {
-			exception_fire(state, EXCEPTION_PROGRAM);
-			return;
-		}
-		state->gpr[rA] = do_stfs(state, INST_D_frS(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 54: { /* stfd */
-		do_stfd(state, INST_D_frS(inst), INST_D_rA(inst), INST_D_D(inst));
-		break;
-	}
-	case 55: { /* stfdu */
-		rA = INST_D_rA(inst);
-		if (!rA) {
-			exception_fire(state, EXCEPTION_PROGRAM);
-			return;
-		}
-		state->gpr[rA] = do_stfd(state, INST_D_frS(inst), rA, INST_D_D(inst));
-		break;
-	}
-	case 56: { /* psq_l */
-		do_psq_l(state, INST_PS_frD(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), false);
-		break;
-	}
-	case 57: { /* psq_lu */
-		do_psq_l(state, INST_PS_frD(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), true);
-		break;
-	}
-	case 59: { /* A form instructions */
-		verbose("A-form XO opcode: %d\r\n", INST_A_XO(inst));
-		opc59_handlers[INST_A_XO(inst)](state, inst);
-		break;
-	}
-	case 60: { /* psq_st */
-		do_psq_st(state, INST_PS_frS(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), false);
-		break;
-	}
-	case 61: { /* psq_stu */
-		do_psq_st(state, INST_PS_frS(inst), INST_PS_rA(inst), INST_PS_W(inst), INST_PS_PSQ(inst), INST_PS_D(inst), true);
-		break;
-	}
-	case 63: { /* A and X form instructions */
-		verbose("XO opcode: %d\r\n", INST_XL_XO(inst));
-		opc63_handlers[INST_XL_XO(inst)](state, inst);
-		break;
-	}
-	default: {
-		do_illegal(state, inst);
-		break;
-	}
-	}
+	verbose("executing: 0x%08x\r\n", inst);
+	handler(state, inst);
 
 	if (!state->branched)
 		state->pc += 4;

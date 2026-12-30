@@ -9,12 +9,14 @@
 #include <stdio.h>
 #include <ppcemu/endian.h>
 #include <ppcemu/msr.h>
+#include <ppcemu/run.h>
 #include <ppcemu/spr.h>
 #include <ppcemu/state.h>
 #include <ppcemu/types.h>
 #include "cache.h"
 #include "decode.h"
 #include "exception.h"
+#include "idle.h"
 #include "log.h"
 #include "mem.h"
 #include "spr.h"
@@ -31,16 +33,19 @@ static void ifetch_debug(const char *fmt, ...) {
 
 #define CORE_CYCLES_PER_INSTR 3
 
-static enum virt2phys_err _ppcemu_fetch(struct _ppcemu_state *state, u32 *instr) {
+static enum virt2phys_err _ppcemu_fetch(struct _ppcemu_state *state, ppcemu_insn_handler *handler, u32 *instr) {
 	u32 phys, pc = state->pc, key = IFETCH_KEY(state->msr);
 	u32 tag = (pc & ~CACHE_LINE_MASK) | key, page_tag = (pc & ~0xfffu) | key;
 	enum virt2phys_err err;
 	bool cacheable;
 	struct cacheline *line;
+	const struct decoded_insn *insn;
 
 	/* same 32-byte block as last time */
 	if (likely(tag == state->ifetch_tag)) {
-		*instr = ppcemu_be32_to_cpu(*(u32 *)&state->ifetch_line->data[pc & CACHE_LINE_MASK]);
+		insn = &state->ifetch_block[(pc & CACHE_LINE_MASK) >> 2];
+		*handler = insn->handler;
+		*instr = insn->inst;
 		return V2P_SUCCESS;
 	}
 
@@ -57,6 +62,8 @@ static enum virt2phys_err _ppcemu_fetch(struct _ppcemu_state *state, u32 *instr)
 
 		if (!cacheable) {
 			state->bus_hook((struct ppcemu_state *)state, phys, 4, instr, false);
+			*instr = ppcemu_be32_to_cpu(*instr);
+			*handler = ppcemu_decode(*instr);
 			goto out;
 		}
 
@@ -68,12 +75,13 @@ static enum virt2phys_err _ppcemu_fetch(struct _ppcemu_state *state, u32 *instr)
 	if (unlikely(!line->valid || line->tag != (phys & ~CACHE_LINE_MASK)))
 		line = ppcemu_icache_fill(&state->icache, phys);
 
-	state->ifetch_line = line;
+	state->ifetch_block = ppcemu_icache_block(&state->icache, line);
 	state->ifetch_tag = tag;
-	*instr = *(u32 *)&line->data[pc & CACHE_LINE_MASK];
+	insn = &state->ifetch_block[(pc & CACHE_LINE_MASK) >> 2];
+	*handler = insn->handler;
+	*instr = insn->inst;
 
 out:
-	*instr = ppcemu_be32_to_cpu(*instr);
 	verbose("Fetched instruction @ 0x%08x: %08x\r\n", pc, *instr);
 
 	return V2P_SUCCESS;
@@ -126,15 +134,23 @@ u32 ppcemu_time_peek_pmc1(const struct _ppcemu_state *state) {
 	       (u32)((state->instr_count - state->synced_count) * CORE_CYCLES_PER_INSTR);
 }
 
-/* work out when ppcemu_step() next has to look up from executing instructions */
-static void schedule_next_event(struct _ppcemu_state *state) {
-	u64 next, cycles, throttle;
+/* number of steps up to and including the one during which DEC underflows */
+static u64 steps_until_dec(const struct _ppcemu_state *state) {
+	u64 cycles;
 	u32 dec;
 
-	/* the instruction during which DEC underflows */
 	dec = state->sprs[ppcemu_sprn_to_idx(PPCEMU_SPRN_DEC)];
 	cycles = ((u64)dec + 1) * (4 * state->c2b_mult) - state->tb_remainder;
-	next = state->instr_count + (cycles + CORE_CYCLES_PER_INSTR - 1) / CORE_CYCLES_PER_INSTR;
+
+	return (cycles + CORE_CYCLES_PER_INSTR - 1) / CORE_CYCLES_PER_INSTR;
+}
+
+/* work out when ppcemu_step() next has to look up from executing instructions */
+static void schedule_next_event(struct _ppcemu_state *state) {
+	u64 next, throttle;
+
+	/* the instruction during which DEC underflows */
+	next = state->instr_count + steps_until_dec(state);
 
 	if (state->sync_rt) {
 		throttle = (state->instr_count | 0x3fff) + 1;
@@ -233,8 +249,20 @@ static void __attribute__((noinline)) handle_events(struct _ppcemu_state *state)
 	schedule_next_event(state);
 }
 
+/* after an instruction: count it, and see to whatever is due */
+static inline void retire(struct _ppcemu_state *state) {
+	if (unlikely(++state->instr_count >= atomic_load_explicit(&state->next_event, memory_order_relaxed)))
+		handle_events(state);
+}
+
+static void fetch_fault(struct _ppcemu_state *state, enum virt2phys_err err) {
+	exception_fire(state, EXCEPTION_ISI);
+	ppcemu_set_isi_info(state, err);
+}
+
 void ppcemu_step(struct ppcemu_state *emu) {
 	struct _ppcemu_state *state;
+	ppcemu_insn_handler handler;
 	u32 instr;
 	enum virt2phys_err err;
 
@@ -245,15 +273,178 @@ void ppcemu_step(struct ppcemu_state *emu) {
 		return;
 	}
 
-	err = _ppcemu_fetch(state, &instr);
+	err = _ppcemu_fetch(state, &handler, &instr);
 	if (unlikely(err != V2P_SUCCESS)) {
-		exception_fire(state, EXCEPTION_ISI);
-		ppcemu_set_isi_info(state, err);
+		fetch_fault(state, err);
 		return;
 	}
 
-	_ppcemu_decode_exec(state, instr);
+	_ppcemu_exec(state, handler, instr);
+	retire(state);
+}
 
-	if (unlikely(++state->instr_count >= atomic_load_explicit(&state->next_event, memory_order_relaxed)))
-		handle_events(state);
+/* keeps the cycle count of a single skip well clear of overflowing */
+#define MAX_SKIP (1ull << 40)
+
+/*
+ * Do the work of up to 'max' calls of step_low_power() at once, stopping after
+ * the first which can do anything besides passing time.  Returns the number done.
+ */
+static u64 skip_low_power(struct _ppcemu_state *state, u64 max, bool unlimited, bool *stuck) {
+	bool ee, sleep, ext;
+	u64 n, until;
+
+	ee = state->msr & PPCEMU_MSR_EE;
+	sleep = state->power_state == PPCEMU_POWER_STATE_SLEEP;
+	ext = atomic_load_explicit(&state->external_interrupt_pending, memory_order_relaxed);
+
+	/* time stops in Sleep, so only the host can end it */
+	*stuck = !ee || (sleep && !ext);
+	if (*stuck && unlimited)
+		return 0;
+
+	n = max;
+	if (ee && (ext || (!sleep && state->dec_exception_pending)))
+		n = 1;
+	else if (ee && !sleep) {
+		until = steps_until_dec(state);
+		if (until < n)
+			n = until;
+	}
+
+	/* don't skip past a throttle */
+	if (state->sync_rt) {
+		until = 0x4000 - (state->idle_steps & 0x3fff);
+		if (until < n)
+			n = until;
+	}
+
+	/* all but the last, which is left to step_low_power() for the wake up logic */
+	if (!sleep)
+		advance_time(state, n - 1, false);
+	if (state->sync_rt)
+		state->idle_steps += (uint)(n - 1);
+	step_low_power(state);
+
+	return n;
+}
+
+/*
+ * The state is back where it was one iteration of 'len' steps ago, so account
+ * for as many further iterations as fit before something else is due.
+ */
+static u64 skip_idle_loop(struct _ppcemu_state *state, uint len, u64 max) {
+	u64 next, room;
+
+	next = atomic_load_explicit(&state->next_event, memory_order_relaxed);
+	if (next <= state->instr_count + 1)
+		return 0;
+
+	room = next - state->instr_count - 1;
+	if (max < room)
+		room = max;
+	room -= room % len;
+	state->instr_count += room;
+
+	return room;
+}
+
+/* iterations to leave a branch alone for, after finding its loop isn't idle */
+#define IDLE_BACKOFF 64
+
+enum ppcemu_run_result ppcemu_run(struct ppcemu_state *emu, uint64_t max_steps,
+				  uint64_t *executed, uint64_t *skipped) {
+	struct _ppcemu_state *state;
+	struct idle_loop loop;
+	enum ppcemu_run_result result;
+	ppcemu_insn_handler handler;
+	enum virt2phys_err err;
+	u32 instr, pc;
+	u64 ran = 0, skip = 0, left, n;
+	bool stuck = false, unlimited = !max_steps;
+
+	state = (struct _ppcemu_state *)emu;
+	loop.checking = false;
+	loop.backoff = 0;
+	loop.backoff_pc = 0;
+
+	for (;;) {
+		if (unlikely(atomic_load_explicit(&state->stop_requested, memory_order_relaxed))) {
+			atomic_store_explicit(&state->stop_requested, false, memory_order_relaxed);
+			result = PPCEMU_RUN_STOPPED;
+			break;
+		}
+		if (!unlimited && ran + skip >= max_steps) {
+			result = stuck ? PPCEMU_RUN_STUCK : PPCEMU_RUN_BUDGET;
+			break;
+		}
+		left = unlimited ? MAX_SKIP : max_steps - ran - skip;
+		if (left > MAX_SKIP)
+			left = MAX_SKIP;
+
+		if (unlikely(!state->running)) {
+			loop.checking = false;
+			n = state->ready ? skip_low_power(state, left, unlimited, &stuck) : 0;
+			if (!n) {
+				result = PPCEMU_RUN_STUCK;
+				break;
+			}
+			skip += n;
+			continue;
+		}
+
+		ran++;
+		pc = state->pc;
+		err = _ppcemu_fetch(state, &handler, &instr);
+		if (unlikely(err != V2P_SUCCESS)) {
+			loop.checking = false;
+			fetch_fault(state, err);
+			continue;
+		}
+
+		/* look at each instruction of a suspected idle loop before running it */
+		if (unlikely(loop.checking) && !ppcemu_idle_safe(state, instr))
+			ppcemu_idle_reject(&loop, IDLE_BACKOFF);
+
+		_ppcemu_exec(state, handler, instr);
+		retire(state);
+
+		if (unlikely(loop.checking)) {
+			loop.len++;
+			if (state->pc == loop.start) {
+				loop.checking = false;
+				if (!ppcemu_idle_unchanged(state, &loop))
+					ppcemu_idle_reject(&loop, IDLE_BACKOFF);
+				else {
+					/* with interrupts off, this loop can't ever be left */
+					stuck = !(state->msr & PPCEMU_MSR_EE);
+					if (stuck && unlimited) {
+						result = PPCEMU_RUN_STUCK;
+						break;
+					}
+					left = unlimited ? MAX_SKIP : max_steps - ran - skip;
+					skip += skip_idle_loop(state, loop.len, left < MAX_SKIP ? left : MAX_SKIP);
+				}
+			}
+			else if (loop.len >= IDLE_MAX_LEN || state->pc < loop.start || state->pc > loop.end)
+				ppcemu_idle_reject(&loop, IDLE_BACKOFF);
+		}
+
+		/* a short branch back, or to itself, may be an idle loop */
+		if (state->branched && !loop.checking && pc - state->pc < IDLE_MAX_LEN * 4)
+			ppcemu_idle_begin(state, &loop, pc);
+	}
+
+	if (executed)
+		*executed = ran;
+	if (skipped)
+		*skipped = skip;
+
+	return result;
+}
+
+void ppcemu_stop(struct ppcemu_state *emu) {
+	struct _ppcemu_state *state = (struct _ppcemu_state *)emu;
+
+	atomic_store_explicit(&state->stop_requested, true, memory_order_relaxed);
 }
