@@ -104,7 +104,7 @@ int ppcemu_reset(struct ppcemu_state *state) {
 
 	s->cache_mode = cache_mode;
 	/* TODO: don't hardcode */
-	ret = ppcemu_cache_init(s, 16 * 1024, 16 * 1024);
+	ret = ppcemu_cache_init(s, 32 * 1024, 32 * 1024);
 	if (ret) {
 		error("ppcemu_cache_init failed: %d\r\n", ret);
 		return ret;
