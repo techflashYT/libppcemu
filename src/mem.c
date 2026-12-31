@@ -199,8 +199,8 @@ void ppcemu_tlb_flush_segment(struct _ppcemu_state *state, uint sreg) {
 /* As ppcemu_tlb_flush_segment(), but for tlbie: invalidates just the one page named by virt. */
 void ppcemu_tlb_flush_page(struct _ppcemu_state *state, u32 virt) {
 	u32 vpn = virt >> 12;
-	struct micro_tlb_entry *i = &state->itlb.ways[vpn & (MICRO_TLB_ENTRIES - 1)];
-	struct micro_tlb_entry *d = &state->dtlb.ways[vpn & (MICRO_TLB_ENTRIES - 1)];
+	struct micro_tlb_entry *i = &state->itlb.ways[tlb_index(vpn)];
+	struct micro_tlb_entry *d = &state->dtlb.ways[tlb_index(vpn)];
 
 	ppcemu_ifetch_invalidate(state);
 
@@ -211,7 +211,7 @@ void ppcemu_tlb_flush_page(struct _ppcemu_state *state, u32 virt) {
 }
 
 static void tlb_insert(struct micro_tlb *tlb, u32 vpn, bool pr, u32 phys_base, bool cacheable, bool writable, bool dirty_pending) {
-	struct micro_tlb_entry *e = &tlb->ways[vpn & (MICRO_TLB_ENTRIES - 1)];
+	struct micro_tlb_entry *e = &tlb->ways[tlb_index(vpn)];
 
 	e->key = TLB_KEY(vpn, pr);
 	e->phys_base = phys_base;

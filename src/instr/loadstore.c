@@ -20,7 +20,7 @@ static void mem_debug(const char *fmt, ...) {
 }
 #endif
 
-u32 do_basic_store(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 d, enum virt2phys_err *err_out) {
+u32 __attribute__((noinline)) do_basic_store_slow(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 d, enum virt2phys_err *err_out) {
 	u32 b, ea, v32;
 	u16 v16;
 	u8 v8;
@@ -63,7 +63,7 @@ u32 do_basic_store(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 
 	return ea;
 }
 
-u32 do_indexed_store(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 rB, enum virt2phys_err *err_out) {
+u32 __attribute__((noinline)) do_indexed_store_slow(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 rB, enum virt2phys_err *err_out) {
 	u32 b, ea, v32;
 	u16 v16;
 	u8 v8;
@@ -165,7 +165,7 @@ void do_stmw(struct _ppcemu_state *state, uint rS, uint rA, u16 d) {
 	}
 }
 
-enum virt2phys_err do_basic_load(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint d, u32 *ea_out) {
+enum virt2phys_err __attribute__((noinline)) do_basic_load_slow(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint d, u32 *ea_out) {
 	u32 b, ea, v32;
 	u8 v8;
 	u16 v16;
@@ -212,7 +212,7 @@ enum virt2phys_err do_basic_load(struct _ppcemu_state *state, uint len, uint rD,
 	return v2p_err;
 }
 
-enum virt2phys_err do_indexed_load(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint rB, u32 *ea_out) {
+enum virt2phys_err __attribute__((noinline)) do_indexed_load_slow(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint rB, u32 *ea_out) {
 	u32 b, ea, v32, rBval;
 	u8 v8;
 	u16 v16;

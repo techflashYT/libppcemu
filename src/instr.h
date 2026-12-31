@@ -163,8 +163,30 @@ extern void do_fsel(struct _ppcemu_state *state, uint frD, uint frA, uint frB, u
 extern void do_mffs(struct _ppcemu_state *state, uint frD, uint Rc);
 
 /* memory */
-extern u32 do_basic_store(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 d, enum virt2phys_err *err_out);
-extern u32 do_indexed_store(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 rB, enum virt2phys_err *err_out);
+extern u32 do_basic_store_slow(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 d, enum virt2phys_err *err_out);
+static __inline__ __attribute__((always_inline)) u32 do_basic_store(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 d, enum virt2phys_err *err_out) {
+	u32 ea = (rA ? state->gpr[rA] : 0) + (i32)(i16)d;
+
+	if (likely(ppcemu_store_hit(state, len, ea, state->gpr[rS]))) {
+		if (err_out)
+			*err_out = V2P_SUCCESS;
+		return ea;
+	}
+
+	return do_basic_store_slow(state, len, rS, rA, d, err_out);
+}
+extern u32 do_indexed_store_slow(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 rB, enum virt2phys_err *err_out);
+static __inline__ __attribute__((always_inline)) u32 do_indexed_store(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 rB, enum virt2phys_err *err_out) {
+	u32 ea = (rA ? state->gpr[rA] : 0) + state->gpr[rB];
+
+	if (likely(ppcemu_store_hit(state, len, ea, state->gpr[rS]))) {
+		if (err_out)
+			*err_out = V2P_SUCCESS;
+		return ea;
+	}
+
+	return do_indexed_store_slow(state, len, rS, rA, rB, err_out);
+}
 extern u32 do_indexed_store_brev(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 rB);
 static __inline__ void do_basic_store_update(struct _ppcemu_state *state, uint len, uint rS, uint rA, u16 d) {
 	enum virt2phys_err err;
@@ -197,8 +219,30 @@ static __inline__ u32 do_indexed_store_conditional(struct _ppcemu_state *state, 
 }
 extern void do_stmw(struct _ppcemu_state *state, uint rS, uint rA, u16 d);
 
-extern enum virt2phys_err do_basic_load(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint d, u32 *ea_out);
-extern enum virt2phys_err do_indexed_load(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint rB, u32 *ea_out);
+extern enum virt2phys_err do_basic_load_slow(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint d, u32 *ea_out);
+static __inline__ __attribute__((always_inline)) enum virt2phys_err do_basic_load(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint d, u32 *ea_out) {
+	u32 ea = (rA ? state->gpr[rA] : 0) + (i32)(i16)d;
+
+	if (likely(ppcemu_load_hit(state, len, ea, &state->gpr[rD]))) {
+		if (ea_out)
+			*ea_out = ea;
+		return V2P_SUCCESS;
+	}
+
+	return do_basic_load_slow(state, len, rD, rA, d, ea_out);
+}
+extern enum virt2phys_err do_indexed_load_slow(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint rB, u32 *ea_out);
+static __inline__ __attribute__((always_inline)) enum virt2phys_err do_indexed_load(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint rB, u32 *ea_out) {
+	u32 ea = (rA ? state->gpr[rA] : 0) + state->gpr[rB];
+
+	if (likely(ppcemu_load_hit(state, len, ea, &state->gpr[rD]))) {
+		if (ea_out)
+			*ea_out = ea;
+		return V2P_SUCCESS;
+	}
+
+	return do_indexed_load_slow(state, len, rD, rA, rB, ea_out);
+}
 extern enum virt2phys_err do_indexed_load_brev(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint rB, u32 *ea_out);
 static __inline__ enum virt2phys_err do_basic_load_update(struct _ppcemu_state *state, uint len, uint rD, uint rA, uint d) {
 	u32 ea;

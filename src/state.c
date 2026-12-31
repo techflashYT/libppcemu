@@ -42,6 +42,8 @@ uint32_t ppcemu_get_pc(struct ppcemu_state *state) {
 void ppcemu_set_pc(struct ppcemu_state *state, uint32_t pc) {
 	REAL_STATE;
 	s->pc = pc;
+	/* a hook may do this partway through ppcemu_run()'s pass over an I$ line */
+	ppcemu_ifetch_invalidate_line(s);
 }
 
 uint32_t ppcemu_get_gpr(struct ppcemu_state *state, unsigned int idx) {

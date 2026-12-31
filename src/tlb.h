@@ -9,7 +9,7 @@
 
 #include "types.h"
 
-/* direct-mapped by the low bits of the virtual page number */
+/* direct-mapped, see tlb_index() */
 #define MICRO_TLB_ENTRIES 64
 
 #define TLB_KEY(vpn, pr) ((((u32)(vpn)) << 2) | ((pr) ? 2u : 0u) | 1u)
@@ -27,8 +27,13 @@ struct micro_tlb {
 	struct micro_tlb_entry ways[MICRO_TLB_ENTRIES];
 };
 
+/* higher bits are folded in so that regions a large power of two apart don't evict each other */
+static __inline__ uint tlb_index(u32 vpn) {
+	return (vpn ^ (vpn >> 6)) & (MICRO_TLB_ENTRIES - 1);
+}
+
 static __inline__ bool tlb_lookup(const struct micro_tlb *tlb, u32 vpn, bool pr, bool write, u32 virt, u32 *phys, bool *cacheable) {
-	const struct micro_tlb_entry *e = &tlb->ways[vpn & (MICRO_TLB_ENTRIES - 1)];
+	const struct micro_tlb_entry *e = &tlb->ways[tlb_index(vpn)];
 
 	if (e->key != TLB_KEY(vpn, pr))
 		return false;

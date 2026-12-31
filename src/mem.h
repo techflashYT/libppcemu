@@ -7,7 +7,9 @@
 #ifndef _LIBPPCEMU_INTERNAL_MEM_H
 #define _LIBPPCEMU_INTERNAL_MEM_H
 
+#include <ppcemu/endian.h>
 #include <ppcemu/msr.h>
+#include <stddef.h>
 #include "state.h"
 #include "types.h"
 
@@ -93,6 +95,77 @@ static __inline__ enum virt2phys_err _do_basic_store(struct _ppcemu_state *state
 	}
 
 	return _do_basic_store_nohook(state, len, ea, val);
+}
+
+/*
+ * The D$ bytes which an access goes straight to, or NULL if anything else needs
+ * doing.  Lets the common load or store run without a call or a stack buffer.
+ */
+static __inline__ __attribute__((always_inline)) u8 *ppcemu_dcache_hit(struct _ppcemu_state *state, uint len, u32 ea, bool write) {
+	u32 phys;
+	bool cacheable;
+	struct cacheline *line;
+	uint off;
+
+	if (state->loadstore_hook || !(state->msr & PPCEMU_MSR_DR) ||
+	    !tlb_lookup(&state->dtlb, ea >> 12, (state->msr & PPCEMU_MSR_PR) != 0, write, ea, &phys, &cacheable) || !cacheable)
+		return NULL;
+
+	line = &state->dcache.lines[(phys >> 5) & (state->dcache.line_count - 1)];
+	off = phys & CACHE_LINE_MASK;
+	if (!line->valid || line->tag != (phys & ~CACHE_LINE_MASK) || off + len > CACHE_LINE_SIZE)
+		return NULL;
+
+	if (write)
+		line->dirty = 1;
+
+	return &line->data[off];
+}
+
+/* a big-endian load of 1, 2 or 4 bytes, zero-extended, if it hits the D$ */
+static __inline__ __attribute__((always_inline)) bool ppcemu_load_hit(struct _ppcemu_state *state, uint len, u32 ea, u32 *val) {
+	const u8 *data = ppcemu_dcache_hit(state, len, ea, false);
+	u32 v32;
+	u16 v16;
+
+	if (unlikely(!data))
+		return false;
+
+	if (len == 1)
+		*val = data[0];
+	else if (len == 2) {
+		__builtin_memcpy(&v16, data, 2);
+		*val = ppcemu_be16_to_cpu(v16);
+	}
+	else {
+		__builtin_memcpy(&v32, data, 4);
+		*val = ppcemu_be32_to_cpu(v32);
+	}
+
+	return true;
+}
+
+/* likewise for a store of the low 'len' bytes of 'val' */
+static __inline__ __attribute__((always_inline)) bool ppcemu_store_hit(struct _ppcemu_state *state, uint len, u32 ea, u32 val) {
+	u8 *data = ppcemu_dcache_hit(state, len, ea, true);
+	u32 v32;
+	u16 v16;
+
+	if (unlikely(!data))
+		return false;
+
+	if (len == 1)
+		data[0] = (u8)val;
+	else if (len == 2) {
+		v16 = ppcemu_cpu_to_be16((u16)val);
+		__builtin_memcpy(data, &v16, 2);
+	}
+	else {
+		v32 = ppcemu_cpu_to_be32(val);
+		__builtin_memcpy(data, &v32, 4);
+	}
+
+	return true;
 }
 
 /* MSR bits which change how a fetch is translated, packed below the block offset */

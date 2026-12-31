@@ -33,37 +33,39 @@ static void ifetch_debug(const char *fmt, ...) {
 
 #define CORE_CYCLES_PER_INSTR 3
 
-static enum virt2phys_err _ppcemu_fetch(struct _ppcemu_state *state, ppcemu_insn_handler *handler, u32 *instr) {
+/*
+ * The decoded instruction at PC, or NULL if it can't be fetched.  Cached ones
+ * are followed by the rest of their line, others are returned in '*uncached'.
+ */
+static __inline__ const struct decoded_insn *_ppcemu_fetch(struct _ppcemu_state *state, struct decoded_insn *uncached,
+							    enum virt2phys_err *err) {
 	u32 phys, pc = state->pc, key = IFETCH_KEY(state->msr);
-	u32 tag = (pc & ~CACHE_LINE_MASK) | key, page_tag = (pc & ~0xfffu) | key;
-	enum virt2phys_err err;
+	u32 tag = (pc & ~CACHE_LINE_MASK) | key, page_tag = (pc & ~0xfffu) | key, raw;
 	bool cacheable;
 	struct cacheline *line;
 	const struct decoded_insn *insn;
+	uint slot;
 
 	/* same 32-byte block as last time */
-	if (likely(tag == state->ifetch_tag)) {
-		insn = &state->ifetch_block[(pc & CACHE_LINE_MASK) >> 2];
-		*handler = insn->handler;
-		*instr = insn->inst;
-		return V2P_SUCCESS;
-	}
+	if (likely(tag == state->ifetch_tag))
+		return &state->ifetch_block[(pc & CACHE_LINE_MASK) >> 2];
 
 	/* same page as last time, so its translation is still good */
 	if (likely(page_tag == state->ifetch_page_tag))
 		phys = state->ifetch_page_phys | (pc & 0xfffu);
 	else {
-		err = ppcemu_virt2phys(state, pc, &phys, &cacheable, true, false);
+		*err = ppcemu_virt2phys(state, pc, &phys, &cacheable, true, false);
 
-		if (err != V2P_SUCCESS) {
-			warn("Instr fetch failed @ 0x%08x due to virt2phys err %d\r\n", pc, err);
-			return err;
+		if (*err != V2P_SUCCESS) {
+			warn("Instr fetch failed @ 0x%08x due to virt2phys err %d\r\n", pc, *err);
+			return NULL;
 		}
 
 		if (!cacheable) {
-			state->bus_hook((struct ppcemu_state *)state, phys, 4, instr, false);
-			*instr = ppcemu_be32_to_cpu(*instr);
-			*handler = ppcemu_decode(*instr);
+			state->bus_hook((struct ppcemu_state *)state, phys, 4, &raw, false);
+			uncached->inst = ppcemu_be32_to_cpu(raw);
+			uncached->handler = ppcemu_decode(uncached->inst);
+			insn = uncached;
 			goto out;
 		}
 
@@ -71,20 +73,20 @@ static enum virt2phys_err _ppcemu_fetch(struct _ppcemu_state *state, ppcemu_insn
 		state->ifetch_page_phys = phys & ~0xfffu;
 	}
 
-	line = ppcemu_icache_line(&state->icache, phys);
+	slot = ppcemu_icache_slot(&state->icache, phys);
+	line = &state->icache.lines[slot];
 	if (unlikely(!line->valid || line->tag != (phys & ~CACHE_LINE_MASK)))
-		line = ppcemu_icache_fill(&state->icache, phys);
+		ppcemu_icache_fill(&state->icache, phys);
 
-	state->ifetch_block = ppcemu_icache_block(&state->icache, line);
+	/* by index: getting it back from 'line' would take a division */
+	state->ifetch_block = &state->icache.decoded[slot * CACHE_LINE_WORDS];
 	state->ifetch_tag = tag;
 	insn = &state->ifetch_block[(pc & CACHE_LINE_MASK) >> 2];
-	*handler = insn->handler;
-	*instr = insn->inst;
 
 out:
-	verbose("Fetched instruction @ 0x%08x: %08x\r\n", pc, *instr);
+	verbose("Fetched instruction @ 0x%08x: %08x\r\n", pc, insn->inst);
 
-	return V2P_SUCCESS;
+	return insn;
 }
 
 /* advance TB/PMC1/DEC by the given number of steps' worth of core cycles */
@@ -262,8 +264,8 @@ static void fetch_fault(struct _ppcemu_state *state, enum virt2phys_err err) {
 
 void ppcemu_step(struct ppcemu_state *emu) {
 	struct _ppcemu_state *state;
-	ppcemu_insn_handler handler;
-	u32 instr;
+	const struct decoded_insn *insn;
+	struct decoded_insn uncached;
 	enum virt2phys_err err;
 
 	state = (struct _ppcemu_state *)emu;
@@ -273,14 +275,51 @@ void ppcemu_step(struct ppcemu_state *emu) {
 		return;
 	}
 
-	err = _ppcemu_fetch(state, &handler, &instr);
-	if (unlikely(err != V2P_SUCCESS)) {
+	err = V2P_SUCCESS;
+	insn = _ppcemu_fetch(state, &uncached, &err);
+	if (unlikely(!insn)) {
 		fetch_fault(state, err);
 		return;
 	}
 
-	_ppcemu_exec(state, handler, instr);
+	_ppcemu_exec(state, insn->handler, insn->inst);
 	retire(state);
+}
+
+/*
+ * Run up to 'n' instructions of one I$ line, stopping early on anything which
+ * means the next one can't simply be taken from it.  Returns the number run.
+ */
+static __inline__ uint exec_line(struct _ppcemu_state *state, const struct decoded_insn *insn, uint n) {
+	u32 tag = state->ifetch_tag;
+	uint ran = 0;
+	bool branched;
+
+	/* only needs clearing once: the loop ends as soon as it gets set */
+	state->branched = false;
+
+	for (;;) {
+		verbose("executing: 0x%08x\r\n", insn->inst);
+		insn->handler(state, insn->inst);
+		ran++;
+
+		branched = state->branched;
+		if (!branched)
+			state->pc += 4;
+
+		if (unlikely(++state->instr_count >= ppcemu_next_event(state))) {
+			handle_events(state);
+			break;
+		}
+
+		/* the tag changes if the line or its translation may have */
+		if (branched || ran == n || unlikely(state->ifetch_tag != tag))
+			break;
+
+		insn++;
+	}
+
+	return ran;
 }
 
 /* keeps the cycle count of a single skip well clear of overflowing */
@@ -357,9 +396,11 @@ enum ppcemu_run_result ppcemu_run(struct ppcemu_state *emu, uint64_t max_steps,
 	struct _ppcemu_state *state;
 	struct idle_loop loop;
 	enum ppcemu_run_result result;
-	ppcemu_insn_handler handler;
+	const struct decoded_insn *insn;
+	struct decoded_insn uncached;
 	enum virt2phys_err err;
-	u32 instr, pc;
+	u32 pc;
+	uint count, done;
 	u64 ran = 0, skip = 0, left, n;
 	bool stuck = false, unlimited = !max_steps;
 
@@ -393,21 +434,32 @@ enum ppcemu_run_result ppcemu_run(struct ppcemu_state *emu, uint64_t max_steps,
 			continue;
 		}
 
-		ran++;
 		pc = state->pc;
-		err = _ppcemu_fetch(state, &handler, &instr);
-		if (unlikely(err != V2P_SUCCESS)) {
+		err = V2P_SUCCESS;
+		insn = _ppcemu_fetch(state, &uncached, &err);
+		if (unlikely(!insn)) {
+			ran++;
 			loop.checking = false;
 			fetch_fault(state, err);
 			continue;
 		}
 
+		/* the rest of the line, or one at a time when each needs looking at */
+		count = 1;
+		if (likely(!loop.checking && insn != &uncached)) {
+			count = CACHE_LINE_WORDS - ((pc & CACHE_LINE_MASK) >> 2);
+			if (count > left)
+				count = (uint)left;
+		}
+
 		/* look at each instruction of a suspected idle loop before running it */
-		if (unlikely(loop.checking) && !ppcemu_idle_safe(state, instr))
+		if (unlikely(loop.checking) && !ppcemu_idle_safe(state, insn->inst))
 			ppcemu_idle_reject(&loop, IDLE_BACKOFF);
 
-		_ppcemu_exec(state, handler, instr);
-		retire(state);
+		done = exec_line(state, insn, count);
+		ran += done;
+		/* the last one run, the only one which may have branched */
+		pc += (done - 1) * 4;
 
 		if (unlikely(loop.checking)) {
 			loop.len++;
@@ -447,4 +499,6 @@ void ppcemu_stop(struct ppcemu_state *emu) {
 	struct _ppcemu_state *state = (struct _ppcemu_state *)emu;
 
 	atomic_store_explicit(&state->stop_requested, true, memory_order_relaxed);
+	/* don't wait for the end of the I$ line */
+	ppcemu_kick(state);
 }

@@ -40,8 +40,8 @@ struct cache {
 };
 
 /* the slot an address would occupy, without checking or filling it */
-static __inline__ struct cacheline *ppcemu_icache_line(struct cache *c, u32 addr) {
-	return &c->lines[(addr >> 5) & (c->line_count - 1)];
+static __inline__ uint ppcemu_icache_slot(const struct cache *c, u32 addr) {
+	return (addr >> 5) & (c->line_count - 1);
 }
 
 /* the decoded instructions belonging to an I$ line */
