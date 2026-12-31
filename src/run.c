@@ -33,22 +33,15 @@ static void ifetch_debug(const char *fmt, ...) {
 
 #define CORE_CYCLES_PER_INSTR 3
 
-/*
- * The decoded instruction at PC, or NULL if it can't be fetched.  Cached ones
- * are followed by the rest of their line, others are returned in '*uncached'.
- */
-static __inline__ const struct decoded_insn *_ppcemu_fetch(struct _ppcemu_state *state, struct decoded_insn *uncached,
-							    enum virt2phys_err *err) {
+/* a fetch which needs a translation, an I$ fill, or the bus */
+static const struct decoded_insn *__attribute__((noinline)) _ppcemu_fetch_miss(struct _ppcemu_state *state,
+										struct decoded_insn *uncached,
+										enum virt2phys_err *err) {
 	u32 phys, pc = state->pc, key = IFETCH_KEY(state->msr);
-	u32 tag = (pc & ~CACHE_LINE_MASK) | key, page_tag = (pc & ~0xfffu) | key, raw;
+	u32 page_tag = (pc & ~0xfffu) | key, raw;
 	bool cacheable;
 	struct cacheline *line;
-	const struct decoded_insn *insn;
 	uint slot;
-
-	/* same 32-byte block as last time */
-	if (likely(tag == state->ifetch_tag))
-		return &state->ifetch_block[(pc & CACHE_LINE_MASK) >> 2];
 
 	/* same page as last time, so its translation is still good */
 	if (likely(page_tag == state->ifetch_page_tag))
@@ -65,8 +58,7 @@ static __inline__ const struct decoded_insn *_ppcemu_fetch(struct _ppcemu_state 
 			state->bus_hook((struct ppcemu_state *)state, phys, 4, &raw, false);
 			uncached->inst = ppcemu_be32_to_cpu(raw);
 			uncached->handler = ppcemu_decode(uncached->inst);
-			insn = uncached;
-			goto out;
+			return uncached;
 		}
 
 		state->ifetch_page_tag = page_tag;
@@ -80,10 +72,45 @@ static __inline__ const struct decoded_insn *_ppcemu_fetch(struct _ppcemu_state 
 
 	/* by index: getting it back from 'line' would take a division */
 	state->ifetch_block = &state->icache.decoded[slot * CACHE_LINE_WORDS];
-	state->ifetch_tag = tag;
-	insn = &state->ifetch_block[(pc & CACHE_LINE_MASK) >> 2];
+	state->ifetch_tag = (pc & ~CACHE_LINE_MASK) | key;
 
-out:
+	return &state->ifetch_block[(pc & CACHE_LINE_MASK) >> 2];
+}
+
+/*
+ * The decoded instruction at PC, or NULL if it can't be fetched.  Cached ones
+ * are followed by the rest of their line, others are returned in '*uncached'.
+ */
+static __inline__ __attribute__((always_inline)) const struct decoded_insn *_ppcemu_fetch(struct _ppcemu_state *state,
+											   struct decoded_insn *uncached,
+											   enum virt2phys_err *err) {
+	u32 phys, pc = state->pc, key = IFETCH_KEY(state->msr);
+	u32 tag = (pc & ~CACHE_LINE_MASK) | key;
+	const struct decoded_insn *insn;
+	struct cacheline *line;
+	uint slot;
+
+	/* same 32-byte block as last time */
+	if (likely(tag == state->ifetch_tag))
+		insn = &state->ifetch_block[(pc & CACHE_LINE_MASK) >> 2];
+	else {
+		/* else the usual branch: another block of the same page, already in the I$ */
+		phys = state->ifetch_page_phys | (pc & 0xfffu);
+		slot = ppcemu_icache_slot(&state->icache, phys);
+		line = &state->icache.lines[slot];
+		if (likely(((pc & ~0xfffu) | key) == state->ifetch_page_tag &&
+			   line->valid && line->tag == (phys & ~CACHE_LINE_MASK))) {
+			state->ifetch_block = &state->icache.decoded[slot * CACHE_LINE_WORDS];
+			state->ifetch_tag = tag;
+			insn = &state->ifetch_block[(pc & CACHE_LINE_MASK) >> 2];
+		}
+		else {
+			insn = _ppcemu_fetch_miss(state, uncached, err);
+			if (unlikely(!insn))
+				return NULL;
+		}
+	}
+
 	verbose("Fetched instruction @ 0x%08x: %08x\r\n", pc, insn->inst);
 
 	return insn;
@@ -292,20 +319,21 @@ void ppcemu_step(struct ppcemu_state *emu) {
  */
 static __inline__ uint exec_line(struct _ppcemu_state *state, const struct decoded_insn *insn, uint n) {
 	u32 tag = state->ifetch_tag;
-	uint ran = 0;
-	bool branched;
+	const struct decoded_insn *first = insn, *end = insn + n;
 
 	/* only needs clearing once: the loop ends as soon as it gets set */
 	state->branched = false;
 
-	for (;;) {
+	do {
 		verbose("executing: 0x%08x\r\n", insn->inst);
 		insn->handler(state, insn->inst);
-		ran++;
 
-		branched = state->branched;
-		if (!branched)
-			state->pc += 4;
+		if (state->branched) {
+			retire(state);
+			return (uint)(insn - first) + 1;
+		}
+		state->pc += 4;
+		insn++;
 
 		if (unlikely(++state->instr_count >= ppcemu_next_event(state))) {
 			handle_events(state);
@@ -313,13 +341,9 @@ static __inline__ uint exec_line(struct _ppcemu_state *state, const struct decod
 		}
 
 		/* the tag changes if the line or its translation may have */
-		if (branched || ran == n || unlikely(state->ifetch_tag != tag))
-			break;
+	} while (insn != end && likely(state->ifetch_tag == tag));
 
-		insn++;
-	}
-
-	return ran;
+	return (uint)(insn - first);
 }
 
 /* keeps the cycle count of a single skip well clear of overflowing */
@@ -482,8 +506,13 @@ enum ppcemu_run_result ppcemu_run(struct ppcemu_state *emu, uint64_t max_steps,
 				ppcemu_idle_reject(&loop, IDLE_BACKOFF);
 		}
 
-		/* a short branch back, or to itself, may be an idle loop */
-		if (state->branched && !loop.checking && pc - state->pc < IDLE_MAX_LEN * 4)
+		/*
+		 * A short branch back, or to itself, may be an idle loop.  Only b and bc:
+		 * a loop ending in blr or bctr would be rejected anyway, and checking
+		 * one after every return from a nearby function is slow.
+		 */
+		if (state->branched && !loop.checking && pc - state->pc < IDLE_MAX_LEN * 4 &&
+		    (INST_OPCD(insn[done - 1].inst) == 16 || INST_OPCD(insn[done - 1].inst) == 18))
 			ppcemu_idle_begin(state, &loop, pc);
 	}
 
